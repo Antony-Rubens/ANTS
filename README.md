@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # ANTS — Team B Software Foundation
 
 Initial software workspace for the ANTS rover project.
@@ -56,3 +57,6 @@ ANTS/
 
 Implement and test one feature at a time. Do not mark a feature complete until its tests
 or hardware evidence have been reviewed.
+=======
+# ANTS
+>>>>>>> origin/main
