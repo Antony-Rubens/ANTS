@@ -1,5 +1,7 @@
 
 import sys
+import struct
+import zlib
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -20,9 +22,10 @@ from protocol.packet import (
 )
 
 
+# Original tests
+
 def test_packet_size():
     packet = Packet(robot_id=1, packet_type=CMD_PACKET)
-
     encoded = encode_packet(packet)
 
     assert len(encoded) == PACKET_SIZE
@@ -91,9 +94,7 @@ def test_packet_encode_decode():
 
 def test_corrupted_packet_rejected():
     packet = Packet(robot_id=1, packet_type=CMD_PACKET)
-
     encoded = bytearray(encode_packet(packet))
-
     encoded[10] ^= 0xFF
 
     with pytest.raises(ProtocolError):
@@ -106,10 +107,7 @@ def test_invalid_packet_length():
 
 
 def test_invalid_robot_id():
-    packet = Packet(
-        robot_id=256,
-        packet_type=CMD_PACKET,
-    )
+    packet = Packet(robot_id=256, packet_type=CMD_PACKET)
 
     with pytest.raises(ProtocolError):
         encode_packet(packet)
@@ -135,3 +133,82 @@ def test_reserved_fault_bits_rejected():
 
     with pytest.raises(ProtocolError):
         encode_packet(packet)
+
+
+# Additional decoder robustness tests
+
+def update_crc(encoded):
+    """Recalculate CRC after deliberately modifying packet fields."""
+    crc = zlib.crc32(encoded[:24]) & 0xFFFFFFFF
+    encoded[24:28] = struct.pack("<I", crc)
+
+
+def test_invalid_command_magic_rejected():
+    encoded = bytearray(encode_packet(
+        Packet(robot_id=1, packet_type=CMD_PACKET)
+    ))
+
+    encoded[0] = 0x00
+    update_crc(encoded)
+
+    with pytest.raises(ProtocolError):
+        decode_packet(bytes(encoded))
+
+
+def test_invalid_telemetry_magic_rejected():
+    encoded = bytearray(encode_packet(
+        Packet(robot_id=1, packet_type=TEL_PACKET)
+    ))
+
+    encoded[0] = 0x00
+    update_crc(encoded)
+
+    with pytest.raises(ProtocolError):
+        decode_packet(bytes(encoded))
+
+
+def test_unsupported_version_rejected():
+    encoded = bytearray(encode_packet(
+        Packet(robot_id=1, packet_type=CMD_PACKET)
+    ))
+
+    encoded[1] = 99
+    update_crc(encoded)
+
+    with pytest.raises(ProtocolError):
+        decode_packet(bytes(encoded))
+
+
+def test_invalid_packet_type_rejected():
+    encoded = bytearray(encode_packet(
+        Packet(robot_id=1, packet_type=CMD_PACKET)
+    ))
+
+    encoded[2] = 99
+    update_crc(encoded)
+
+    with pytest.raises(ProtocolError):
+        decode_packet(bytes(encoded))
+
+
+def test_invalid_rover_state_rejected():
+    encoded = bytearray(encode_packet(
+        Packet(robot_id=1, packet_type=CMD_PACKET)
+    ))
+
+    encoded[23] = 99
+    update_crc(encoded)
+
+    with pytest.raises(ProtocolError):
+        decode_packet(bytes(encoded))
+
+
+def test_crc_field_corruption_rejected():
+    encoded = bytearray(encode_packet(
+        Packet(robot_id=1, packet_type=CMD_PACKET)
+    ))
+
+    encoded[24] ^= 0xFF
+
+    with pytest.raises(ProtocolError):
+        decode_packet(bytes(encoded))
