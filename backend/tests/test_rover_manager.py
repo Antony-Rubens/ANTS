@@ -9,6 +9,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 import pytest
 from app.rover_manager import RoverManager
+from protocol.packet import Packet, TEL_PACKET
 
 
 def test_register_rover():
@@ -80,3 +81,51 @@ def test_initial_rover_count():
     manager = RoverManager()
 
     assert manager.get_rover_count() == 0
+
+
+def test_telemetry_updates_velocity_faults_and_state_atomically():
+    manager = RoverManager()
+    manager.register_rover(7)
+    before = manager.get_rover_status(7)
+
+    manager.update_rover_telemetry(Packet(
+        robot_id=7,
+        packet_type=TEL_PACKET,
+        velocity_mm_s=1250,
+        angular_velocity_mrad_s=-500,
+        fault_flags=3,
+        rover_state=2,
+    ))
+
+    status = manager.get_rover_status(7)
+    assert status["state"] == "MOVING"
+    assert status["velocity"] == {"linear": 1.25, "angular": -0.5}
+    assert status["fault_flags"] == 3
+    assert status["battery"] == before["battery"]
+    assert status["position"] == before["position"]
+
+
+@pytest.mark.parametrize("field, value", [
+    ("velocity_mm_s", "invalid"),
+    ("angular_velocity_mrad_s", "invalid"),
+    ("rover_state", 99),
+])
+def test_invalid_telemetry_leaves_all_rover_fields_unchanged(field, value):
+    manager = RoverManager()
+    manager.register_rover(7)
+    manager.update_rover_state(7, "IDLE")
+    before = manager.get_rover_status(7)
+
+    fields = {
+        "robot_id": 7,
+        "packet_type": TEL_PACKET,
+        "velocity_mm_s": 1000,
+        "angular_velocity_mrad_s": 500,
+        "fault_flags": 3,
+        "rover_state": 2,
+    }
+    fields[field] = value
+    with pytest.raises(ValueError, match="Invalid telemetry"):
+        manager.update_rover_telemetry(Packet(**fields))
+
+    assert manager.get_rover_status(7) == before

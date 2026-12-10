@@ -31,6 +31,7 @@ class UDPServer:
 
         self.received_packets = 0
         self.invalid_packets = 0
+        self._counter_lock = threading.Lock()
 
     def start(self):
         """Start the UDP server in a background thread."""
@@ -73,10 +74,20 @@ class UDPServer:
                 packet = decode_packet(data)
 
                 if packet.packet_type != TEL_PACKET:
-                    self.invalid_packets += 1
+                    with self._counter_lock:
+                        self.invalid_packets += 1
                     continue
 
-                self.received_packets += 1
+                if self.rover_manager is not None:
+                    try:
+                        self.rover_manager.update_rover_telemetry(packet)
+                    except KeyError:
+                        with self._counter_lock:
+                            self.invalid_packets += 1
+                        continue
+
+                with self._counter_lock:
+                    self.received_packets += 1
 
                 print(
                     f"Telemetry received from rover "
@@ -84,7 +95,8 @@ class UDPServer:
                 )
 
             except ProtocolError:
-                self.invalid_packets += 1
+                with self._counter_lock:
+                    self.invalid_packets += 1
 
     def send_command(self, packet, address):
         """Encode and send a command packet."""
