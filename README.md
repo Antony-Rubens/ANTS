@@ -1,62 +1,47 @@
-<<<<<<< HEAD
-# ANTS — Team B Software Foundation
+# ANTS — Autonomous Navigation and Task Swarm
 
-Initial software workspace for the ANTS rover project.
-
-## Current scope
-This starter contains a minimal Python backend, tests, and package locations for protocol,
-HIL simulation, and ESP32 firmware. This is **Task 1 only**.
-
-It does NOT yet implement rover control, UDP, the 28-byte protocol, CRC validation,
-HIL behaviour, or ESP32 firmware.
+ANTS is an offline-first, vision-guided multi-rover warehouse coordination project. The current repository includes a Python backend foundation, a candidate fixed-point UDP packet codec, and a software UDP/HIL demonstration. ESP32 firmware and physical hardware are not included or validated.
 
 ## Requirements
+
 - Python 3.10+
 - Git
-- VS Code (recommended)
 
 ## Setup (Windows PowerShell)
+
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
-## Run backend
+## Run the backend
+
 ```powershell
 python backend/app/main.py
 ```
 
-## Run tests
+This remains the normal backend entry point.
+
+## Run the UDP/HIL demo
+
 ```powershell
-python -m pytest backend/tests -v
+python -m backend.app.demo_runner
 ```
 
-## Layout
-```text
-ANTS/
-├── backend/
-│   ├── app/
-│   │   ├── __init__.py
-│   │   └── main.py
-│   └── tests/
-│       └── test_main.py
-├── protocol/
-│   └── __init__.py
-├── hil/
-│   └── __init__.py
-├── rover/
-│   └── firmware/
-│       └── README.md
-├── docs/
-│   └── IMPLEMENTATION_STATUS.md
-├── requirements.txt
-├── .gitignore
-└── README.md
+The opt-in demo starts a backend UDP server and two software mock rovers. The HIL runner owns **one shared UDP socket** for both rover IDs; telemetry schedules and rover states remain independent. The backend binds localhost port 5005 by default. Use `arm <id>`, then `vel <id> <linear_m_s> <angular_rad_s>`. Other commands are `stop <id>`, `disarm <id>`, `estop <id>`, `reset <id>`, `help`, and `quit`. Press Ctrl+C or enter `quit` to shut down.
+
+VEL is refreshed every 200 ms while requested. The Python mock has a separate one-second inactivity timeout; this is a demo behavior, not the packet's `lease_ms` and not validated firmware safety behavior. Endpoint routes expire after three seconds without telemetry.
+
+## Tests
+
+```powershell
+python -m pytest backend/tests -q
 ```
 
-Implement and test one feature at a time. Do not mark a feature complete until its tests
-or hardware evidence have been reviewed.
-=======
-# ANTS
->>>>>>> origin/main
+## Current limitations
+
+- The 28-byte fixed-point packet codec is a candidate, not a frozen firmware interface.
+- Session establishment, sequence freshness, acknowledgements, and Python/ESP32 interoperability remain unresolved.
+- CRC32 detects accidental corruption and does not authenticate packets.
+- HIL is Python simulation. No firmware integration, physical testing, wiring validation, or hardware safety claim is made.

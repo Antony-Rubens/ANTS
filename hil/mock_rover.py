@@ -11,9 +11,15 @@ import math
 
 class MockRover:
 
-    def __init__(self, robot_id, wheel_base=0.20):
+    def __init__(self, robot_id, wheel_base=0.20, clock=None,
+                 inactivity_timeout=1.0):
+        import time
+
         self.robot_id = robot_id
         self.wheel_base = wheel_base
+        self._clock = clock or time.monotonic
+        self.inactivity_timeout = inactivity_timeout
+        self._last_command_time = None
 
         # Position in metres and radians
         self.x = 0.0
@@ -32,6 +38,7 @@ class MockRover:
             raise RuntimeError("Cannot arm while ESTOP is active")
 
         self.state = "IDLE"
+        self._last_command_time = self._clock()
 
     def set_velocity(self, linear, angular):
         if self.state not in {"IDLE", "MOVING"}:
@@ -42,6 +49,7 @@ class MockRover:
 
         self.linear_velocity = linear
         self.angular_velocity = angular
+        self._last_command_time = self._clock()
 
         if linear == 0 and angular == 0:
             self.state = "IDLE"
@@ -51,6 +59,7 @@ class MockRover:
     def stop(self):
         self.linear_velocity = 0.0
         self.angular_velocity = 0.0
+        self._last_command_time = None
 
         if self.state != "ESTOP":
             self.state = "IDLE"
@@ -58,12 +67,22 @@ class MockRover:
     def emergency_stop(self):
         self.stop()
         self.state = "ESTOP"
+        self._last_command_time = None
 
     def update(self, dt):
         """Advance the simulated rover by dt seconds."""
 
         if not math.isfinite(dt) or dt < 0:
             raise ValueError("dt must be finite and non-negative")
+
+        if (self.state in {"IDLE", "MOVING"}
+                and self._last_command_time is not None
+                and self._clock() - self._last_command_time
+                >= self.inactivity_timeout):
+            self.linear_velocity = 0.0
+            self.angular_velocity = 0.0
+            self.state = "WATCHDOG"
+            self._last_command_time = None
 
         if self.state != "MOVING":
             return
