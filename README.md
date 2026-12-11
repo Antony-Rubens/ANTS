@@ -36,8 +36,40 @@ VEL is refreshed every 200 ms while requested. The Python mock has a separate on
 ## Tests
 
 ```powershell
-python -m pytest backend/tests -q
+python -m pytest backend/tests planning/tests -q
 ```
+
+## Task allocation and planning (Team B)
+
+The `planning/` package holds the Team B planner: the arena maps, Hungarian
+task allocation, Space-Time A*, CBS with a prioritised fallback, the conflict
+checker and the benchmark runner. It is a rebuild of the Phase I planner, which
+was not in the repository. See `docs/TEAM_B_VERIFICATION.md` for what was
+verified and which settings deviate from the reported ones.
+
+```powershell
+python -m planning.verify_maps
+python -m planning.benchmark --seeds 20 --repeats 5
+```
+
+Map facts: 27 topometric nodes and 32 edges, 75 grid nodes in an 11 x 17 cell
+arena. Edges are weighted: one cell costs 20 ticks, so one node is not one tick.
+
+## Digital Twin dashboard (Team B)
+
+```powershell
+npm --prefix frontend install
+npm --prefix frontend run build
+python -m uvicorn backend.app.dashboard_api:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000. The page shows the arena, rover poses and pose age,
+the task queue, active and superseded plans, zone reservations and planner
+status. It reads state over a WebSocket and sends task/replan requests over
+HTTP. It never sends wheel commands.
+
+For frontend development run `npm --prefix frontend run dev` and open
+http://127.0.0.1:5173; Vite proxies `/api` and `/ws` to port 8000.
 
 ## Current limitations
 
