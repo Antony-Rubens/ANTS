@@ -42,6 +42,13 @@ COMMANDS = {
     5: "ESTOP",
     6: "ESTOP_RESET",
 }
+STOP = 0
+VEL = 1
+HEARTBEAT = 2
+ARM = 3
+DISARM = 4
+ESTOP = 5
+ESTOP_RESET = 6
 
 # Rover state definitions
 ROVER_STATES = {
