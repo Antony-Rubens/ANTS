@@ -1,0 +1,177 @@
+"""Digital Twin dashboard API tests (section 5.5)."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app.dashboard_api import create_app
+from backend.app.operator_world import (
+    POSE_DEGRADED,
+    POSE_STALE,
+    POSE_VALID,
+    TASK_COMPLETED,
+    OperatorWorld,
+)
+
+
+@pytest.fixture()
+def world():
+    return OperatorWorld()
+
+
+@pytest.fixture()
+def client(world):
+    return TestClient(create_app(world))
+
+
+def test_health_and_map(client):
+    assert client.get("/api/health").json()["status"] == "ok"
+    arena = client.get("/api/map").json()
+    assert arena["map_version"] == "ants-arena-v1"
+    assert len(arena["nodes"]) == 27
+    assert len(arena["edges"]) == 32
+
+
+def test_state_snapshot_shape(client):
+    state = client.get("/api/state").json()
+    for key in (
+        "map_version",
+        "tick",
+        "arena",
+        "rovers",
+        "tasks",
+        "plans",
+        "reservations",
+        "planner",
+        "events",
+    ):
+        assert key in state
+    assert len(state["rovers"]) == 3
+    assert all("localization" in rover for rover in state["rovers"])
+    assert len(state["arena"]["nodes"]) == 27
+
+
+def test_state_uses_the_shared_world_frame(client):
+    arena = client.get("/api/state").json()["arena"]
+    node = next(n for n in arena["nodes"] if n["node_id"] == "N-5-9")
+    assert node["x_m"] == 5.0
+    assert node["y_m"] == 9.0
+
+
+def test_submit_task_assigns_a_rover(client):
+    response = client.post(
+        "/api/tasks",
+        json={"pickup_node": "N-1-2", "dropoff_node": "N-9-10"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["task"]["pickup_node"] == "N-1-2"
+    states = {task["state"] for task in payload["state"]["tasks"]}
+    assert "QUEUED" in states or "ASSIGNED" in states
+
+
+def test_submit_task_rejects_unknown_node(client):
+    response = client.post(
+        "/api/tasks",
+        json={"pickup_node": "N-99-1", "dropoff_node": "N-1-2"},
+    )
+    assert response.status_code == 400
+    assert "Unknown node" in response.json()["detail"]
+
+
+def test_submit_task_rejects_same_node(client):
+    response = client.post(
+        "/api/tasks",
+        json={"pickup_node": "N-1-2", "dropoff_node": "N-1-2"},
+    )
+    assert response.status_code == 400
+
+
+def test_replan_endpoint_returns_planner_status(client):
+    response = client.post("/api/replan")
+    assert response.status_code == 200
+    assert "planner" in response.json()
+
+
+def test_plan_history_keeps_plan_ids(client):
+    client.post("/api/replan")
+    plans = client.get("/api/plans/r1").json()["plans"]
+    assert plans
+    for plan in plans:
+        assert plan["plan_id"].startswith("plan-")
+        assert plan["map_version"] == "ants-arena-v1"
+
+
+def test_websocket_streams_state(client):
+    with client.websocket_connect("/ws") as websocket:
+        payload = websocket.receive_json()
+        assert payload["map_version"] == "ants-arena-v1"
+        assert payload["rovers"]
+
+
+def test_unknown_robot_plan_history_is_404(client):
+    assert client.get("/api/plans/r99").status_code == 404
+
+
+def test_world_moves_a_rover_and_completes_a_task():
+    world = OperatorWorld()
+    world.rovers["r2"]["battery"] = 50.0
+    before = {r: (rover["x_m"], rover["y_m"]) for r, rover in world.rovers.items()}
+    plan = world._active_plan("r1")
+    assert plan is not None
+
+    for _ in range(200):
+        world.step()
+        if plan.get("completed"):
+            break
+
+    assert plan["completed"] is True
+    task = world._task(plan["task_id"])
+    assert task["state"] == TASK_COMPLETED
+    assert world.rovers["r1"]["node_id"] == plan["waypoints"][-1]["node_id"]
+    assert (world.rovers["r1"]["x_m"], world.rovers["r1"]["y_m"]) != before["r1"]
+
+
+def test_pose_validity_is_never_silently_current():
+    assert OperatorWorld._validity(0.1) == POSE_VALID
+    assert OperatorWorld._validity(1.0) == POSE_DEGRADED
+    assert OperatorWorld._validity(5.0) == POSE_STALE
+
+
+def test_stale_pose_is_reported_after_a_long_gap(world):
+    world.step()
+    rover = world.rovers["r3"]
+    rover["_pose_seen_at"] = rover["_pose_seen_at"] - 5.0
+    world.step(0)
+    assert rover["localization"] == POSE_STALE
+    assert rover["pose_age_s"] >= 1.5
+
+
+def test_reservations_expose_state_and_owner(world):
+    reservations = world.reservations()
+    assert reservations
+    for reservation in reservations:
+        assert reservation["zone_id"].startswith("zone-")
+        assert reservation["robot_id"] in world.rovers
+        assert reservation["state"] in {
+            "REQUESTED",
+            "GRANTED",
+            "OCCUPIED",
+            "RELEASING",
+            "BLOCKED",
+        }
+
+
+def test_superseded_plans_are_kept(world):
+    world.submit_task("N-1-2", "N-9-10")
+    world.replan()
+
+    # Free r1 the way a completed task would, then replan it.
+    world.rovers["r1"]["state"] = "IDLE"
+    world.rovers["r1"]["task_id"] = ""
+    world.submit_task("N-9-4", "N-1-6")
+    world.replan()
+
+    history = world.plans["r1"]
+    assert len(history) >= 2
+    assert sum(1 for plan in history if plan["active"]) == 1
+    assert history[-1]["plan_id"] != history[0]["plan_id"]
