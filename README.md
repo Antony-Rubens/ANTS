@@ -96,6 +96,10 @@ the camera instead of the API. The file holds four `image_points`, four
 Use `--frames <folder>` instead of `--camera` to replay recorded PNG or JPEG
 frames in name order. This runs the whole pose path without a camera.
 
+`--zones config/arena_zones.json` loads the proposed zone list, and `--token`
+(or `ANTS_API_TOKEN`) puts a bearer token on every API route. The zone list and
+the packet layout need a joint sign-off; see `docs/SIGNOFF_CHECKLIST.md`.
+
 The interactive demo (`python -m backend.app.demo_runner`) uses the same
 manager and bridge. It arms the rovers once at start, because a bench operator
 jogs them without a planner, and it uses a bench pose until you set one with
