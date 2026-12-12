@@ -36,7 +36,7 @@ VEL is refreshed every 200 ms while requested. The Python mock has a separate on
 ## Tests
 
 ```powershell
-python -m pytest backend/tests planning/tests -q
+python -m pytest backend/tests planning/tests perception/tests execution/tests -q
 ```
 
 ## Task allocation and planning (Team B)
@@ -60,6 +60,30 @@ re-allocation rule moves a task off a faulted rover. Their values, and the
 replan policy, are in `config/team_b_settings.json`. That file is the single
 place to update when Team A answers; the tests compare it with the code and
 fail if the two disagree.
+
+## Section 4 software (Team A)
+
+The software parts of section 4 are in `perception/` and `execution/`; the
+hardware parts (inventory, ESP32 firmware, physical safety tests) are not
+started. `docs/SECTION_4_SOFTWARE.md` records what runs and what is still open.
+
+`perception/` turns four ArUco marker corners into a world-frame rover pose. It
+defines the shared world frame, the homography, the marker offset, the pose
+message with its validity words, the jump limit and a latency report. OpenCV is
+needed only for marker detection.
+
+`execution/` turns a versioned Team B plan plus a Team A pose into one chassis
+command. It holds the supervisory state machine, the command lease and
+sequence checks, exclusive zone reservations, the wait-for monitor and thin
+FastAPI status/control endpoints.
+
+```powershell
+python -m execution.service --status
+python -m execution.service --serve
+```
+
+The HIL runner now starts three mock rovers. `hil/replay.py` replays a JSONL
+pose capture into the execution manager.
 
 ## Digital Twin dashboard (Team B)
 
