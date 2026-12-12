@@ -5,7 +5,9 @@ import pytest
 from execution.bridge import RoverBridge, robot_key
 from execution.manager import ExecutionManager
 from perception.poses import INVALID, VALID, PoseMessage
-from protocol.packet import ARM, DISARM, STOP, TEL_PACKET, VEL, Packet
+from protocol.packet import (
+    ARM, DISARM, ESTOP, ESTOP_RESET, STOP, TEL_PACKET, VEL, Packet,
+)
 
 
 def pose(robot_id="r1", x=1.0, y=1.0, validity=VALID):
@@ -135,6 +137,34 @@ def test_a_new_plan_supersedes_the_running_one():
     assert supervisor.plan["plan_id"] == "plan-def"
     assert supervisor.state == "READY"
     assert manager.status()["rovers"][0]["plan_id"] == "plan-def"
+
+
+def test_an_assumed_armed_rover_is_re_armed_after_a_disarm():
+    manager = running_manager()
+    bridge = RoverBridge(manager, assume_armed=True)
+    assert [packet.command for packet in bridge.command_packets(now=0.0)] == [VEL]
+
+    manager.disarm("r1")
+    assert [packet.command for packet in bridge.command_packets(now=0.1)] == [DISARM]
+
+    manager.update_pose(pose(), now=0.2)
+    manager.jog("r1", 0.2, 0.0, now=0.2)
+    commands = [packet.command for packet in bridge.command_packets(now=0.2)]
+    assert commands == [ARM, VEL]
+    assert bridge.command_packets(now=0.2)[0].command == VEL
+
+
+def test_an_assumed_armed_rover_is_re_armed_after_an_estop_reset():
+    manager = running_manager()
+    bridge = RoverBridge(manager, assume_armed=True)
+    manager.estop("r1")
+    assert [packet.command for packet in bridge.command_packets(now=0.0)] == [ESTOP]
+    manager.reset_estop("r1")
+    assert [packet.command for packet in bridge.command_packets(now=0.1)] == [ESTOP_RESET]
+    manager.update_pose(pose(), now=0.2)
+    manager.jog("r1", 0.2, 0.0, now=0.2)
+    commands = [packet.command for packet in bridge.command_packets(now=0.2)]
+    assert commands == [ARM, VEL]
 
 
 def test_lease_must_be_positive():

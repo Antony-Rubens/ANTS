@@ -35,9 +35,10 @@ class DemoRunner:
         self.robot_ids = ids
         keys = tuple(robot_key(robot_id) for robot_id in ids)
         self.execution = ExecutionManager(robot_ids=keys, clock=self.clock)
-        # The bench arms the rovers once, so the bridge sends VEL directly.
+        # The bench arms the rovers at start, so the bridge sends VEL first.
+        # It still re-arms after a disarm or an ESTOP reset.
         self.bridge = RoverBridge(self.execution, clock=self.clock,
-                                  arm_rover=False)
+                                  assume_armed=True)
         self.manager = RoverManager()
         for robot_id in ids:
             self.manager.register_rover(robot_id)
