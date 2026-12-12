@@ -47,6 +47,7 @@ median, p95 and p99. Run: `python -m perception.benchmark --frames 200
 | Case | Median | p95 | p99 | Max position error |
 | --- | --- | --- | --- | --- |
 | 1 marker | 1.341 ms | 1.589 ms | 1.858 ms | 1.7 mm |
+| 2 markers | 1.416 ms | 1.712 ms | 1.949 ms | 1.8 mm |
 | 3 markers | 1.734 ms | 2.408 ms | 2.474 ms | 1.8 mm |
 
 The synthetic marker was 20 px wide, which is 3.3 px per module. The plan asks
