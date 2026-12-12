@@ -5,7 +5,7 @@ import pytest
 from execution.bridge import RoverBridge, robot_key
 from execution.manager import ExecutionManager
 from perception.poses import INVALID, VALID, PoseMessage
-from protocol.packet import STOP, TEL_PACKET, VEL, Packet
+from protocol.packet import ARM, DISARM, STOP, TEL_PACKET, VEL, Packet
 
 
 def pose(robot_id="r1", x=1.0, y=1.0, validity=VALID):
@@ -41,23 +41,28 @@ def test_robot_key_maps_protocol_id_to_manager_key():
     assert robot_key(12) == "r12"
 
 
-def test_running_rover_sends_a_velocity_packet_with_the_lease():
+def _vel(packets):
+    return [packet for packet in packets if packet.command == VEL]
+
+
+def test_running_rover_is_armed_then_gets_one_velocity_packet():
     bridge = RoverBridge(running_manager())
     packets = bridge.command_packets(now=0.0)
-    assert len(packets) == 1
-    packet = packets[0]
-    assert packet.command == VEL
+    assert [packet.command for packet in packets] == [ARM, VEL]
+    packet = packets[-1]
     assert packet.robot_id == 1
     assert packet.lease_ms == 150
     assert packet.velocity_mm_s > 0
     assert packet.angular_velocity_mrad_s == 0
 
 
-def test_sequence_numbers_increase_for_each_rover():
+def test_arm_is_sent_once_and_velocity_follows_every_tick():
     bridge = RoverBridge(running_manager())
-    first = bridge.command_packets(now=0.0)[0]
-    second = bridge.command_packets(now=0.01)[0]
-    assert second.sequence == first.sequence + 1
+    bridge.command_packets(now=0.0)
+    second = bridge.command_packets(now=0.01)
+    assert [packet.command for packet in second] == [VEL]
+    third = bridge.command_packets(now=0.02)
+    assert third[0].sequence == second[0].sequence + 1
 
 
 def test_invalid_pose_sends_stop_and_holds_the_rover():
@@ -65,14 +70,17 @@ def test_invalid_pose_sends_stop_and_holds_the_rover():
     manager.update_pose(pose(validity=INVALID), now=0.1)
     bridge = RoverBridge(manager)
     packets = bridge.command_packets(now=0.1)
-    assert packets == []
+    assert [packet.command for packet in packets] == [STOP]
     assert manager.rovers["r1"].state == "HOLDING"
+    assert bridge.command_packets(now=0.2) == []
 
 
-def test_no_packet_for_a_disarmed_rover():
+def test_a_disarmed_rover_is_disarmed_once_and_then_left_alone():
     manager = ExecutionManager(robot_ids=("r1",))
     bridge = RoverBridge(manager)
-    assert bridge.command_packets(now=0.0) == []
+    packets = bridge.command_packets(now=0.0)
+    assert [packet.command for packet in packets] == [DISARM]
+    assert bridge.command_packets(now=0.1) == []
 
 
 def test_new_boot_identity_forces_disarmed_and_drops_the_plan():
@@ -80,7 +88,7 @@ def test_new_boot_identity_forces_disarmed_and_drops_the_plan():
     bridge = RoverBridge(manager)
     telemetry = Packet(robot_id=1, packet_type=TEL_PACKET, session_id=1)
     assert bridge.on_telemetry(telemetry) is True
-    assert bridge.command_packets(now=0.0)[0].command == VEL
+    assert _vel(bridge.command_packets(now=0.0))
 
     rebooted = Packet(robot_id=1, packet_type=TEL_PACKET, session_id=2)
     assert bridge.on_telemetry(rebooted) is True
@@ -110,12 +118,12 @@ def test_a_fault_sends_stop_and_clearing_it_needs_a_new_arm():
     manager = running_manager()
     bridge = RoverBridge(manager)
     manager.fault("r1", "wheel stall")
-    assert bridge.command_packets(now=0.0) == []
+    assert bridge.command_packets(now=0.0)[0].command == STOP
     manager.clear_fault("r1", now=0.1)
     assert manager.rovers["r1"].state == "READY"
     assert bridge.command_packets(now=0.1) == []
     manager.arm("r1", now=0.2)
-    assert bridge.command_packets(now=0.2)[0].command == VEL
+    assert _vel(bridge.command_packets(now=0.2))
 
 
 def test_a_new_plan_supersedes_the_running_one():
