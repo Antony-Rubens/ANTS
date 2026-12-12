@@ -74,6 +74,14 @@ class HILUDPNode:
                 self.rover.stop()
                 self.rover.state = "UNARMED"
 
+    def pre_arm(self):
+        """Bench convenience: arm the rover and its authority at start."""
+
+        with self._lock:
+            self.rover.arm()
+            if self.authority is not None:
+                self.authority.arm(self._clock())
+
     def reboot(self, boot_id=None):
         with self._lock:
             boot_id = self.rover.reboot(boot_id)

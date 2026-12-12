@@ -105,6 +105,8 @@ class Supervisor:
         self.reason = "waiting for a pose"
         self._waypoint = 0
         self._plan_start = None
+        # A manual jog moves the rover without a plan, for the bench demo.
+        self._manual = None
 
     # -- inputs -----------------------------------------------------------
     def update_pose(self, pose, now):
@@ -128,6 +130,7 @@ class Supervisor:
             return
         self.session_id = session_id
         self.plan = None
+        self._manual = None
         self._waypoint = 0
         self.state = DISARMED
         self.reason = "new boot identity; re-localise, re-arm and replan"
@@ -154,6 +157,33 @@ class Supervisor:
         self.reason = "running"
         self._plan_start = now
 
+    def jog(self, linear_m_s, angular_m_s, now):
+        """Operator jog without a plan; the same state rules still apply."""
+
+        if self.state == E_STOP_LATCHED:
+            raise RuntimeError("ESTOP is latched; reset it first")
+        if self.pose is None or self.pose.validity in (INVALID, STALE):
+            raise RuntimeError("jog needs a valid pose")
+        if not (_finite(linear_m_s) and _finite(angular_m_s)):
+            raise ValueError("velocity values must be finite")
+        self._manual = (
+            max(-self.max_speed_m_s, min(self.max_speed_m_s, linear_m_s)),
+            max(-self.max_yaw_rad_s, min(self.max_yaw_rad_s, angular_m_s)),
+        )
+        self.state = RUNNING
+        self.reason = "operator jog"
+        self._plan_start = now
+
+    def disarm(self):
+        if self.state == E_STOP_LATCHED:
+            raise RuntimeError("ESTOP is latched; reset it first")
+        self.plan = None
+        self._manual = None
+        self._waypoint = 0
+        self.state = DISARMED
+        self.reason = "operator disarm"
+        return self.state
+
     def hold(self, reason="operator hold", now=None):
         if self.state in (RUNNING, READY):
             self.state = HOLDING
@@ -165,7 +195,7 @@ class Supervisor:
             raise RuntimeError(f"cannot resume from {self.state}")
         if self.pose is None or self.pose.validity in (INVALID, STALE):
             raise RuntimeError("resume needs a valid pose")
-        self.state = RUNNING if self.plan else READY
+        self.state = RUNNING if (self.plan or self._manual) else READY
         self.reason = "resumed"
         return self.state
 
@@ -182,6 +212,7 @@ class Supervisor:
         return self.state
 
     def fault(self, reason):
+        self._manual = None
         self.state = FAULT
         self.reason = reason
         return self.state
@@ -202,6 +233,19 @@ class Supervisor:
         if self.pose is None or self.pose.validity in (INVALID, STALE):
             self.hold("pose is not valid", now)
             return None
+
+        if self.plan is None:
+            if self._manual is None:
+                return None
+            linear, angular = self._manual
+            return {
+                "robot_id": self.robot_id,
+                "linear_m_s": round(linear, 3),
+                "angular_rad_s": round(angular, 3),
+                "plan_id": "",
+                "waypoint_index": 0,
+                "done": False,
+            }
 
         waypoints = self.plan["waypoints"]
         while self._waypoint < len(waypoints) - 1:
@@ -246,6 +290,7 @@ class Supervisor:
             "reason": self.reason,
             "session_id": self.session_id,
             "plan_id": self.plan["plan_id"] if self.plan else "",
+            "manual": self._manual is not None,
             "waypoint_index": self._waypoint,
             "pose": self.pose.as_dict() if self.pose else None,
         }

@@ -119,6 +119,10 @@ def main(argv=None):
                         help="with --hil, run the loop for this long")
     parser.add_argument("--tick", type=float, default=0.05,
                         help="with --hil, seconds between ticks")
+    parser.add_argument("--camera", type=int, default=None,
+                        help="with --hil, camera index for the pose source")
+    parser.add_argument("--homography", default=None,
+                        help="calibration JSON: image_points, world_points, markers")
     args = parser.parse_args(argv)
 
     if args.hil:
@@ -137,7 +141,19 @@ def main(argv=None):
 def _run_hil(args):
     """Run the supervised stack: three mock rovers, the bridge and the API."""
 
-    live = LiveSession(tick_s=args.tick)
+    pose_source = None
+    if args.camera is not None:
+        if not args.homography:
+            print("--camera needs --homography with a calibration record",
+                  file=sys.stderr)
+            return 2
+        from perception.camera_source import CameraPoseSource, load_calibration
+
+        pose_source = (load_calibration(args.homography), CameraPoseSource)
+    live = LiveSession(tick_s=args.tick, camera=args.camera)
+    if pose_source is not None:
+        config, factory = pose_source
+        live.pose_source = factory.from_config(live.manager, config)
     live.start()
     try:
         if args.seconds:

@@ -27,7 +27,7 @@ class LiveSession:
 
     def __init__(self, robot_ids=(1, 2, 3), host="127.0.0.1", port=0,
                  manager=None, tick_s=DEFAULT_TICK_S, lease_ms=150,
-                 start_hil=True, clock=None):
+                 start_hil=True, clock=None, camera=None, pose_source=None):
         self.clock = clock or time.monotonic
         self.robot_ids = tuple(robot_ids)
         if len(set(self.robot_ids)) != len(self.robot_ids):
@@ -49,6 +49,12 @@ class LiveSession:
         self.invalid_telemetry = 0
         self.telemetry_packets = 0
         self.last_error = None
+        # The camera path: frames in, poses out through CameraPoseSource.
+        self.camera_index = camera
+        self.pose_source = pose_source
+        self.pose_updates = 0
+        self.camera_errors = 0
+        self._capture = None
 
     def start(self):
         if self.running:
@@ -62,6 +68,21 @@ class LiveSession:
             raise
         self.socket = sock
         self.address = sock.getsockname()
+        if self.camera_index is not None:
+            if self.pose_source is None:
+                sock.close()
+                self.socket = None
+                self.address = None
+                raise RuntimeError("a camera needs a pose source and a calibration")
+            try:
+                from perception.camera_source import open_camera
+
+                self._capture = open_camera(self.camera_index)
+            except Exception:
+                sock.close()
+                self.socket = None
+                self.address = None
+                raise
         if self.start_hil:
             self.hil = HILRunner(
                 robot_ids=self.robot_ids,
@@ -85,6 +106,7 @@ class LiveSession:
         if self.socket is None:
             raise RuntimeError("LiveSession is not started")
         now = self.clock() if now is None else now
+        self._grab_poses(now)
         self._drain_telemetry()
         packets = self.bridge.command_packets(now)
         for packet in packets:
@@ -96,6 +118,19 @@ class LiveSession:
             except OSError as exc:
                 self.last_error = exc
         return packets
+
+    def _grab_poses(self, now):
+        """Read one frame and publish its poses to the manager."""
+
+        if self.pose_source is None or self._capture is None:
+            return
+        ok, frame = self._capture.read()
+        if not ok or frame is None:
+            self.camera_errors += 1
+            return
+        report = self.pose_source.publish(frame, now)
+        self.pose_updates += len(self.pose_source.known_robots)
+        return report
 
     def _drain_telemetry(self):
         while True:
@@ -147,6 +182,9 @@ class LiveSession:
         thread, self.thread = self.thread, None
         if thread is not None and thread is not threading.current_thread():
             thread.join()
+        capture, self._capture = self._capture, None
+        if capture is not None:
+            capture.release()
         if self.hil is not None:
             hil, self.hil = self.hil, None
             hil.stop()
@@ -161,6 +199,9 @@ class LiveSession:
             "sent_packets": self.bridge.sent_packets,
             "invalid_telemetry": self.invalid_telemetry,
             "invalid_commands": self.hil.invalid_packets if self.hil else 0,
+            "camera": self.camera_index,
+            "pose_updates": self.pose_updates,
+            "camera_errors": self.camera_errors,
             "rovers": [supervisor.status()
                        for _key, supervisor in sorted(self.manager.rovers.items())],
         }

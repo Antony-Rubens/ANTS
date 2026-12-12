@@ -13,7 +13,7 @@ wheel command.
 import time
 
 from protocol.packet import (
-    ARM, CMD_PACKET, DISARM, ESTOP, Packet, STOP, VEL,
+    ARM, CMD_PACKET, DISARM, ESTOP, ESTOP_RESET, Packet, STOP, VEL,
 )
 
 DEFAULT_LEASE_MS = 150
@@ -30,16 +30,20 @@ def robot_key(robot_id):
 
 
 class RoverBridge:
-    def __init__(self, manager, lease_ms=DEFAULT_LEASE_MS, clock=None):
+    def __init__(self, manager, lease_ms=DEFAULT_LEASE_MS, clock=None,
+                 arm_rover=True):
         if not 0 < lease_ms <= 65535:
             raise ValueError("lease_ms must be 1..65535")
         self.manager = manager
         self.lease_ms = lease_ms
+        # A bench demo arms its rovers once at start, so it sends no ARM here.
+        self.arm_rover = arm_rover
         self.clock = clock or time.monotonic
         self._sequences = {}
         self._sessions = {}
         self._armed = {}
         self._last_command = {}
+        self._estop = {}
         self.sent_packets = 0
 
     def _next_sequence(self, robot_id):
@@ -73,13 +77,17 @@ class RoverBridge:
         self._last_command[robot_id] = DISARM
         return True
 
-    def command_packets(self, now=None):
+    def command_packets(self, now=None, only=None):
         """One or two packets per rover that needs a change this tick."""
 
         now = self.clock() if now is None else now
         packets = []
         manager = self.manager
-        for key in sorted(manager.rovers):
+        if only is None:
+            keys = sorted(manager.rovers)
+        else:
+            keys = [robot_key(robot_id) for robot_id in sorted(set(only))]
+        for key in keys:
             with manager.lock:
                 supervisor = manager.rovers[key]
                 state = supervisor.state
@@ -101,7 +109,7 @@ class RoverBridge:
                     manager.fault(key, "command out of range")
                     packets.append(self._emit(robot_id, STOP, session_id))
                     continue
-                if not self._armed.get(robot_id):
+                if self.arm_rover and not self._armed.get(robot_id):
                     packets.append(self._emit(robot_id, ARM, session_id))
                     self._armed[robot_id] = True
                 if command is None:
@@ -113,9 +121,15 @@ class RoverBridge:
                     ))
                 continue
 
+            if self._estop.get(robot_id) and state != "E_STOP_LATCHED":
+                packets.append(self._emit(robot_id, ESTOP_RESET, session_id))
+                self._estop[robot_id] = False
+                self._armed[robot_id] = False
+                continue
             if state == "E_STOP_LATCHED":
-                if self._last_command.get(robot_id) != ESTOP:
+                if not self._estop.get(robot_id):
                     packets.append(self._emit(robot_id, ESTOP, session_id))
+                    self._estop[robot_id] = True
                 self._armed[robot_id] = False
             elif state == "DISARMED":
                 if self._last_command.get(robot_id) != DISARM:
