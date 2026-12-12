@@ -4,16 +4,23 @@ Telemetry comes in: the bridge maps the packet robot ID to the execution
 manager key, and a new boot identity forces a new session, so the rover drops
 to DISARMED and needs a new pose, arm and plan.
 
-Commands go out: the bridge turns one supervisor command into one VEL packet,
-or a STOP packet when the rover must not move. It never sends a wheel command.
+Commands go out: the bridge arms a rover once when it starts running, sends one
+VEL packet per tick while it runs, a STOP when it must hold, DISARM when it is
+disarmed and a latched ESTOP when the operator latches one. It never sends a
+wheel command.
 """
 
 import time
 
-from protocol.packet import CMD_PACKET, Packet, STOP, VEL
+from protocol.packet import (
+    ARM, CMD_PACKET, DISARM, ESTOP, Packet, STOP, VEL,
+)
 
 DEFAULT_LEASE_MS = 150
-DEFAULT_MAX_SEND_MM_S = 32767
+MAX_COMMAND_MAGNITUDE = 32767
+
+# States where the rover must hold still but stay powered.
+HOLD_STATES = ("READY", "IDLE", "HOLDING", "FAULT")
 
 
 def robot_key(robot_id):
@@ -31,6 +38,9 @@ class RoverBridge:
         self.clock = clock or time.monotonic
         self._sequences = {}
         self._sessions = {}
+        self._armed = {}
+        self._last_command = {}
+        self.sent_packets = 0
 
     def _next_sequence(self, robot_id):
         value = self._sequences.get(robot_id, 0)
@@ -54,43 +64,72 @@ class RoverBridge:
         if packet.session_id < known:
             return False
         self._sessions[packet.robot_id] = packet.session_id
-        self.manager.new_session(key, packet.session_id, now=self.clock())
+        manager = self.manager
+        with manager.lock:
+            manager.new_session(key, packet.session_id, now=self.clock())
+        # The rover boots unarmed, so it needs no DISARM from us.
+        robot_id = int(key[1:])
+        self._armed.pop(robot_id, None)
+        self._last_command[robot_id] = DISARM
         return True
 
     def command_packets(self, now=None):
-        """One packet per rover for this tick: VEL when running, else STOP."""
+        """One or two packets per rover that needs a change this tick."""
 
         now = self.clock() if now is None else now
         packets = []
-        for key in sorted(self.manager.rovers):
+        manager = self.manager
+        for key in sorted(manager.rovers):
+            with manager.lock:
+                supervisor = manager.rovers[key]
+                state = supervisor.state
+                command = supervisor.command(now) if state == "RUNNING" else None
+                state = supervisor.state
+                session_id = supervisor.session_id
             robot_id = int(key[1:])
-            supervisor = self.manager.rovers[key]
-            command = supervisor.command(now)
-            if command is not None and not command["done"]:
-                linear_mm = round(command["linear_m_s"] * 1000)
-                angular_mrad = round(command["angular_rad_s"] * 1000)
-                if not -DEFAULT_MAX_SEND_MM_S <= linear_mm <= DEFAULT_MAX_SEND_MM_S:
-                    self.manager.fault(key, "linear command out of range")
-                    packets.append(self._packet(robot_id, STOP,
-                                                supervisor.session_id))
+
+            if state == "RUNNING":
+                if command is not None and command["done"]:
+                    packets.append(self._emit(robot_id, STOP, session_id))
                     continue
-                if not -DEFAULT_MAX_SEND_MM_S <= angular_mrad <= DEFAULT_MAX_SEND_MM_S:
-                    self.manager.fault(key, "angular command out of range")
-                    packets.append(self._packet(robot_id, STOP,
-                                                supervisor.session_id))
+                linear_mm = round((command or {}).get("linear_m_s", 0.0) * 1000)
+                angular_mrad = round(
+                    (command or {}).get("angular_rad_s", 0.0) * 1000)
+                if (not -MAX_COMMAND_MAGNITUDE <= linear_mm <= MAX_COMMAND_MAGNITUDE
+                        or not -MAX_COMMAND_MAGNITUDE <= angular_mrad
+                        <= MAX_COMMAND_MAGNITUDE):
+                    manager.fault(key, "command out of range")
+                    packets.append(self._emit(robot_id, STOP, session_id))
                     continue
-                packets.append(self._packet(
-                    robot_id, VEL, supervisor.session_id,
-                    linear_mm=linear_mm, angular_mrad=angular_mrad,
-                ))
-            elif supervisor.state == "RUNNING":
-                # The manager asked for no motion while running: send STOP.
-                packets.append(self._packet(robot_id, STOP,
-                                            supervisor.session_id))
+                if not self._armed.get(robot_id):
+                    packets.append(self._emit(robot_id, ARM, session_id))
+                    self._armed[robot_id] = True
+                if command is None:
+                    packets.append(self._emit(robot_id, STOP, session_id))
+                else:
+                    packets.append(self._emit(
+                        robot_id, VEL, session_id,
+                        linear_mm=linear_mm, angular_mrad=angular_mrad,
+                    ))
+                continue
+
+            if state == "E_STOP_LATCHED":
+                if self._last_command.get(robot_id) != ESTOP:
+                    packets.append(self._emit(robot_id, ESTOP, session_id))
+                self._armed[robot_id] = False
+            elif state == "DISARMED":
+                if self._last_command.get(robot_id) != DISARM:
+                    packets.append(self._emit(robot_id, DISARM, session_id))
+                self._armed[robot_id] = False
+            elif state in HOLD_STATES:
+                if self._last_command.get(robot_id) not in (STOP, DISARM, ESTOP):
+                    packets.append(self._emit(robot_id, STOP, session_id))
         return packets
 
-    def _packet(self, robot_id, command, session_id, linear_mm=0,
-                angular_mrad=0):
+    def _emit(self, robot_id, command, session_id, linear_mm=0,
+              angular_mrad=0):
+        self._last_command[robot_id] = command
+        self.sent_packets += 1
         return Packet(
             robot_id=robot_id,
             packet_type=CMD_PACKET,

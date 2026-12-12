@@ -10,9 +10,12 @@ import sys
 
 from fastapi import Body, FastAPI, HTTPException
 
+from execution.bridge import robot_key
+from execution.live import LiveSession
 from execution.manager import ExecutionManager, demo_manager
 from execution.reservations import ReservationError
 from execution.supervisor import PlanRejected
+from perception.poses import PoseMessage
 
 
 def create_app(manager):
@@ -41,12 +44,41 @@ def create_app(manager):
             "findings": manager.waits.check(manager.clock()),
         }
 
+    @app.post("/api/plans")
+    def assign_plan(body: dict = Body(...)):
+        return _act(lambda: {"plan_id": manager.assign_plan(body)})
+
+    @app.post("/api/poses")
+    def pose(body: dict = Body(...)):
+        robot_id = body.get("robot_id")
+        if not isinstance(robot_id, str):
+            robot_id = robot_key(robot_id)
+        message = PoseMessage(
+            robot_id=robot_id,
+            x_m=float(body["x_m"]),
+            y_m=float(body["y_m"]),
+            theta_rad=float(body.get("theta_rad", 0.0)),
+            t_host_acq=float(body.get("t_host_acq", manager.clock())),
+            frame_seq=int(body.get("frame_seq", 0)),
+            validity=body.get("validity", "VALID"),
+        )
+
+        def apply():
+            manager.update_pose(message)
+            return {"state": manager.rovers[robot_id].state}
+
+        return _act(apply)
+
     def _act(action):
         try:
             return {"ok": True, "result": action()}
         except (KeyError, RuntimeError, ValueError, PlanRejected,
                 ReservationError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/rovers/{robot_id}/arm")
+    def arm(robot_id: str):
+        return _act(lambda: {"state": manager.arm(robot_id)})
 
     @app.post("/api/rovers/{robot_id}/hold")
     def hold(robot_id: str, body: dict = Body(default={})):
@@ -81,7 +113,16 @@ def main(argv=None):
     parser.add_argument("--serve", action="store_true",
                         help="start the FastAPI status/control app")
     parser.add_argument("--port", type=int, default=8010)
+    parser.add_argument("--hil", action="store_true",
+                        help="drive three mock rovers over the real packet path")
+    parser.add_argument("--seconds", type=float, default=0.0,
+                        help="with --hil, run the loop for this long")
+    parser.add_argument("--tick", type=float, default=0.05,
+                        help="with --hil, seconds between ticks")
     args = parser.parse_args(argv)
+
+    if args.hil:
+        return _run_hil(args)
 
     if args.serve:
         import uvicorn
@@ -91,6 +132,29 @@ def main(argv=None):
 
     print(json.dumps(demo_manager().status(), indent=2))
     return 0
+
+
+def _run_hil(args):
+    """Run the supervised stack: three mock rovers, the bridge and the API."""
+
+    live = LiveSession(tick_s=args.tick)
+    live.start()
+    try:
+        if args.seconds:
+            live.run_for(args.seconds)
+            print(json.dumps(live.status(), indent=2))
+            return 0
+        if not args.serve:
+            print(json.dumps(live.status(), indent=2))
+            return 0
+        import uvicorn
+
+        live.start_thread()
+        uvicorn.run(create_app(live.manager), host="127.0.0.1",
+                    port=args.port)
+        return 0
+    finally:
+        live.stop()
 
 
 if __name__ == "__main__":
