@@ -40,7 +40,21 @@ one reads a design as a test.
 - `perception/latency.py` reports median, p95 and p99 and says plainly when
   there are fewer than 200 samples, so no threshold is set from a short run.
 
-Evidence: `perception/tests` has 21 tests. The ArUco tests render a synthetic
+`perception/benchmark.py` times detect-and-pose on synthetic frames and prints
+median, p95 and p99. Run: `python -m perception.benchmark --frames 200
+--markers 1`. The recorded run on this laptop (200 frames per case):
+
+| Case | Median | p95 | p99 | Max position error |
+| --- | --- | --- | --- | --- |
+| 1 marker | 1.341 ms | 1.589 ms | 1.858 ms | 1.7 mm |
+| 3 markers | 1.734 ms | 2.408 ms | 2.474 ms | 1.8 mm |
+
+The synthetic marker was 20 px wide, which is 3.3 px per module. The plan asks
+for about 6 px per module, so the real marker size and camera view must be
+chosen to reach 6. These numbers are compute time on this laptop. They say
+nothing about the camera, the lens, the frame grab or the arena.
+
+Evidence: `perception/tests` has 24 tests. The ArUco tests render a synthetic
 frame, detect the marker and recover the world pose to within 1 cm and 0.05 rad
 on this machine (L2, simulation only). Nothing here measured the real camera,
 the real lens, the real marker sheet or the real latency.
@@ -80,16 +94,27 @@ the real lens, the real marker sheet or the real latency.
 - `backend/app/demo_runner.py` builds its command state from the same robot ID
   list, so the demo runs three rovers over the real UDP path.
 
+- `execution/bridge.py` joins the packet path to the manager. Telemetry sets
+the boot identity, a new identity forces DISARMED and a new pose, arm and plan.
+Each tick the bridge sends one VEL packet while a rover runs, a STOP when the
+supervisor asks for no motion, and no packet when the rover is not armed.
+- `protocol/vectors.py` freezes the public vectors C1-C4, T1 and X1 as hex. Any
+change to the field order, byte order, magic, version, command or state breaks
+the test on purpose. Python passes all six. The same vectors are still to be
+tried on the ESP32.
+
 Evidence: `execution/tests` and `backend/tests/test_section4_hil.py` cover the
 lease, sequence rollover, boot change, ESTOP latch, plan validation, hold on a
-stale pose, zone contention, direction lock, clearance release, wait cycles,
-the endpoints, the CLI, three mock rovers and pose replay. All of this is L2
+stale pose, route replacement, fault and recovery, zone contention, direction
+lock, clearance release, wait cycles, the endpoints, the CLI, telemetry to
+chassis-command bridging, three mock rovers and pose replay. All of this is L2
 (simulation) or L3 (mock rovers over the real packet path), never L4.
 
 ## Still open in section 4.4
 
 - The UDP packet layout, the lease and the watchdog stay provisional until the
-  Python and ESP32 test vectors agree.
+  Python and ESP32 test vectors agree. The Python half of C1-C4, T1 and X1 now
+  passes; the ESP32 half needs the boards and the firmware.
 - The plan-to-command link is tested with synthetic plans. It has not run with
   a live planner and a live camera on the same clock.
 - The zone list is a demo list on `ants-arena-v1`; Team B and Team A must agree

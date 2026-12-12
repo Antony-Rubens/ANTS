@@ -80,7 +80,13 @@ FastAPI status/control endpoints.
 ```powershell
 python -m execution.service --status
 python -m execution.service --serve
+python -m perception.benchmark --frames 200 --markers 3
 ```
+
+The benchmark times marker detection on synthetic frames. It is a compute
+check, not a camera measurement. `protocol/vectors.py` holds the frozen Python
+vectors C1-C4, T1 and X1; the ESP32 must pass the same bytes before the layout
+can be frozen.
 
 The HIL runner now starts three mock rovers. `hil/replay.py` replays a JSONL
 pose capture into the execution manager.
