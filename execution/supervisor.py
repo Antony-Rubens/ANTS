@@ -115,6 +115,12 @@ class Supervisor:
                 self.reason = f"pose is {pose.validity}"
             return
 
+    def adopt_session(self, session_id):
+        """Record the first boot identity without resetting a fresh rover."""
+
+        if self.session_id == 0:
+            self.session_id = int(session_id)
+
     def new_session(self, session_id, now):
         """A new boot identity drops authority and any plan in progress."""
 
