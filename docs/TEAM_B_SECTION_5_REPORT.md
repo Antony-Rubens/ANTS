@@ -144,6 +144,43 @@ Limits of these numbers:
 - Acceptance thresholds, a HIL slot and the test case list are still open
   **`[A-5.4-3]` `[A-5.4-4]` `[A-5.4-5]`**.
 
+### Planner comparison
+
+Section 5.4 asks for independent A*, prioritised planning, grid-CBS and
+topometric CBS on the same maps, seeds and task sets. The run is reproducible:
+
+```bash
+python -m planning.comparison --seeds 20 --repeats 5 \
+    --out docs/TEAM_B_PLANNER_COMPARISON.md
+```
+
+The full tables are in `docs/TEAM_B_PLANNER_COMPARISON.md`. Totals over 135
+instances per planner (S1 to S6 with 5 repeats, S7 with 20 seeds x 5 repeats,
+S8 at 3/4/6/8/10 rovers):
+
+| Planner | Map | Success | 95% CI | p50 s | p95 s | Expansions med/p95 | Fallbacks |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| independent A* | topometric | 0.59 | 0.51-0.67 | 0.0003 | 0.0011 | 22 / 126 | 0 |
+| prioritised | topometric | 1.00 | 0.97-1.00 | 0.0009 | 0.0079 | 0 / 0 | 135 |
+| topometric CBS | topometric | 1.00 | 0.97-1.00 | 0.0004 | 2.03 | 32 / 502 008 | 11 |
+| grid CBS | grid | 1.00 | 0.97-1.00 | 0.0013 | 1.45 | 130 / 305 713 | 11 |
+
+A run counts as a success only when every rover has a route **and** no vertex
+or edge conflict remains. Independent A* found a route for every rover in every
+run, but 55 of its 135 runs left a vertex or edge conflict, so it is not a safe
+planner. The three coordinated planners solved all 135 instances; the
+prioritised planner always reported `fallback_used`, and CBS used the fallback
+on 11 runs.
+
+Neither map is faster in every case. Topometric CBS is slower than grid CBS on
+S1 (0.50 s against 1.15 s) and faster on S3 (3.27 s against 0.17 s). One wide
+graph edge is one search step, but it also hides the intermediate cells that a
+conflict can occur in, so the comparison does not show one map as better.
+
+This is L2 evidence only. It does not show CBS superiority or scalability, and
+it does not replace the earlier 38/48 and 2.3x figures, whose source is still
+missing **`[A-5.4-1]`**.
+
 ## 5.5 Digital Twin dashboard
 
 The dashboard is an operator viewer. It shows the arena, rovers, pose quality,
