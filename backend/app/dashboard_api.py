@@ -11,14 +11,16 @@ import json
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from planning.maps import MapError
+from planning.settings import load_settings
 
+from .dashboard_log import events_csv, snapshot_json, tasks_csv
 from .operator_world import OperatorWorld
 
 WORLD_STEP_S = 0.5
@@ -30,8 +32,45 @@ class TaskRequest(BaseModel):
     priority: int = 0
 
 
+def _dashboard_settings():
+    """Read the dashboard block; fall back to safe defaults."""
+
+    try:
+        settings = load_settings()
+    except Exception:
+        return {
+            "accepts_tasks": True,
+            "controls_wheels": False,
+            "token_env": "ANTS_DASHBOARD_TOKEN",
+            "allowed_origins": ["*"],
+            "live_feed_configured": False,
+            "log_limit": 2000,
+        }
+    merged = {
+        "accepts_tasks": True,
+        "controls_wheels": False,
+        "token_env": "ANTS_DASHBOARD_TOKEN",
+        "allowed_origins": ["*"],
+        "live_feed_configured": False,
+        "log_limit": 2000,
+    }
+    merged.update(settings.get("dashboard", {}))
+    return merged
+
+
 def create_app(world=None):
     world = world or OperatorWorld()
+    settings = _dashboard_settings()
+
+    def token_env():
+        return os.environ.get(settings.get("token_env", "ANTS_DASHBOARD_TOKEN"), "")
+
+    def check_token(request):
+        token = token_env()
+        if token and request.headers.get("X-ANTS-Token") != token:
+            raise HTTPException(
+                status_code=401, detail="missing or wrong dashboard token"
+            )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -46,7 +85,7 @@ def create_app(world=None):
     app.state.world = world
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=settings.get("allowed_origins") or ["*"],
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -63,8 +102,22 @@ def create_app(world=None):
     def get_state():
         return world.snapshot()
 
+    @app.get("/api/config")
+    def get_config():
+        return {
+            "section": "5.5",
+            "role": "operator viewer",
+            "accepts_tasks": bool(settings.get("accepts_tasks", True)),
+            "controls_wheels": bool(settings.get("controls_wheels", False)),
+            "auth_required": bool(token_env()),
+            "log_limit": int(settings.get("log_limit", 2000)),
+            "live_feed_configured": bool(settings.get("live_feed_configured", False)),
+            "map_version": world.arena.map_version,
+        }
+
     @app.post("/api/tasks")
-    def create_task(request: TaskRequest):
+    def create_task(request: TaskRequest, http_request: Request):
+        check_token(http_request)
         try:
             with world.lock:
                 task = world.submit_task(
@@ -76,9 +129,40 @@ def create_app(world=None):
         return JSONResponse({"task": task, "state": world.snapshot()})
 
     @app.post("/api/replan")
-    def replan():
+    def replan(http_request: Request):
+        check_token(http_request)
         status = world.replan()
         return {"planner": status, "state": world.snapshot()}
+
+    @app.get("/api/log.csv")
+    def log_events():
+        return Response(
+            content=events_csv(world),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="ants-events.csv"'
+            },
+        )
+
+    @app.get("/api/tasks.csv")
+    def log_tasks():
+        return Response(
+            content=tasks_csv(world),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="ants-tasks.csv"'
+            },
+        )
+
+    @app.get("/api/log.json")
+    def log_snapshot():
+        return Response(
+            content=snapshot_json(world),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": 'attachment; filename="ants-state.json"'
+            },
+        )
 
     @app.get("/api/plans/{robot_id}")
     def plans_for(robot_id):
@@ -89,6 +173,10 @@ def create_app(world=None):
 
     @app.websocket("/ws")
     async def websocket_state(websocket: WebSocket):
+        token = token_env()
+        if token and websocket.query_params.get("token") != token:
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         try:
             while True:

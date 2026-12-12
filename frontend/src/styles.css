@@ -57,6 +57,18 @@ h2 {
   font-size: 13px;
 }
 
+.log-link {
+  color: #7dd3fc;
+  text-decoration: none;
+  border: 1px solid #1f344c;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.log-link:hover {
+  border-color: #7dd3fc;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.9fr);
