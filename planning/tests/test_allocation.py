@@ -6,6 +6,8 @@ import pytest
 
 from planning.allocation import (
     BATTERY_PENALTY_TICKS,
+    REASON_MOVE_LIMIT,
+    reallocation_moves,
     INFEASIBLE_COST,
     INVALID_INPUT,
     LOW_BATTERY_PERCENT,
@@ -216,3 +218,77 @@ def test_priority_never_makes_a_cost_negative(arena):
     short = Task("T1", "N-1-2", "N-1-2", priority=3)
     terms = cost_breakdown(arena, "N-1-0", short, battery_percent=100.0)
     assert terms["cost_ticks"] == 0
+
+
+# -- re-allocation (stated default, pending Team A A-5.2-3) ----------------
+
+def test_faulted_rover_task_moves_to_a_free_rover(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    result = reallocation_moves(
+        arena,
+        task_owners={"T1": "r1"},
+        rover_start_nodes={"r1": "N-1-0", "r2": "N-9-4"},
+        tasks=[task],
+        faulted={"r1"},
+    )
+    assert result.complete
+    assert len(result.moves) == 1
+    move = result.moves[0]
+    assert (move.task_id, move.from_robot, move.to_robot) == ("T1", "r1", "r2")
+    assert move.reason == "owner faulted"
+    assert move.cost_ticks > 0
+
+
+def test_no_fault_means_no_move(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    result = reallocation_moves(
+        arena,
+        task_owners={"T1": "r1"},
+        rover_start_nodes={"r1": "N-1-0", "r2": "N-9-4"},
+        tasks=[task],
+    )
+    assert result.moves == []
+    assert result.unassigned_tasks == []
+
+
+def test_move_limit_stops_a_task_from_bouncing(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    result = reallocation_moves(
+        arena,
+        task_owners={"T1": "r1"},
+        rover_start_nodes={"r1": "N-1-0", "r2": "N-9-4"},
+        tasks=[task],
+        faulted={"r1"},
+        moves_by_task={"T1": 2},
+    )
+    assert result.moves == []
+    assert result.unassigned_tasks == ["T1"]
+    assert REASON_MOVE_LIMIT in result.reason
+
+
+def test_no_free_rover_reports_the_task(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    result = reallocation_moves(
+        arena,
+        task_owners={"T1": "r1"},
+        rover_start_nodes={"r1": "N-1-0"},
+        tasks=[task],
+        faulted={"r1"},
+    )
+    assert result.moves == []
+    assert result.unassigned_tasks == ["T1"]
+    assert "no free rover" in result.reason
+
+
+def test_free_rover_with_low_battery_cannot_take_a_long_task(arena):
+    task = Task("T1", "N-1-0", "N-1-16")
+    result = reallocation_moves(
+        arena,
+        task_owners={"T1": "r1"},
+        rover_start_nodes={"r1": "N-1-0", "r2": "N-1-16"},
+        tasks=[task],
+        battery_percent={"r2": 11.0},
+        faulted={"r1"},
+    )
+    assert result.moves == []
+    assert result.unassigned_tasks == ["T1"]

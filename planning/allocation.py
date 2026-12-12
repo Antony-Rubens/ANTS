@@ -59,6 +59,12 @@ BATTERY_PENALTY_TICKS = 40
 PRIORITY_DISCOUNT_TICKS = 30
 MAX_PRIORITY_LEVEL = 3
 
+# Re-allocation (input A-5.2-3). A task may move at most this many times before
+# it is failed, which stops two rovers from trading the same task forever.
+MAX_MOVES_PER_TASK = 2
+REASON_FAULT = "owner faulted"
+REASON_MOVE_LIMIT = "re-allocation limit reached"
+
 
 @dataclass(frozen=True)
 class Task:
@@ -349,6 +355,127 @@ def allocate(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
         reason=reason,
         cost_matrix=matrix,
     )
+
+
+@dataclass(frozen=True)
+class ReallocationMove:
+    task_id: str
+    from_robot: str
+    to_robot: str
+    cost_ticks: int
+    reason: str
+
+    def as_dict(self):
+        return {
+            "task_id": self.task_id,
+            "from_robot": self.from_robot,
+            "to_robot": self.to_robot,
+            "cost_ticks": self.cost_ticks,
+            "reason": self.reason,
+        }
+
+
+@dataclass
+class ReallocationResult:
+    moves: list = field(default_factory=list)
+    unassigned_tasks: list = field(default_factory=list)
+    reason: str = ""
+
+    @property
+    def complete(self):
+        return not self.unassigned_tasks
+
+    def as_dict(self):
+        return {
+            "complete": self.complete,
+            "moves": [move.as_dict() for move in self.moves],
+            "unassigned_tasks": list(self.unassigned_tasks),
+            "reason": self.reason,
+        }
+
+
+def reallocation_moves(
+    arena,
+    task_owners,
+    rover_start_nodes,
+    tasks,
+    battery_percent=None,
+    faulted=(),
+    moves_by_task=None,
+    max_moves_per_task=MAX_MOVES_PER_TASK,
+):
+    """Move tasks away from faulted rovers to free rovers.
+
+    This is the bounded rule for input A-5.2-3: only a fault moves a task, a
+    task moves at most ``max_moves_per_task`` times, and a task that cannot get
+    a safe rover is reported, not silently kept on the faulted rover.
+    """
+
+    faulted = set(faulted)
+    moves_by_task = dict(moves_by_task or {})
+    owners = dict(task_owners)
+    moving = []
+    blocked = []
+
+    for task in tasks:
+        owner = owners.get(task.task_id, "")
+        if owner not in faulted:
+            continue
+        if moves_by_task.get(task.task_id, 0) >= max_moves_per_task:
+            blocked.append(task.task_id)
+            continue
+        moving.append(task)
+
+    if not moving:
+        reason = ""
+        if blocked:
+            reason = f"{REASON_MOVE_LIMIT}: " + ", ".join(sorted(blocked))
+        return ReallocationResult(
+            unassigned_tasks=sorted(blocked), reason=reason
+        )
+
+    moving_ids = {task.task_id for task in moving}
+    busy = {
+        owner for task_id, owner in owners.items() if task_id not in moving_ids
+    }
+    free = {
+        robot: node
+        for robot, node in rover_start_nodes.items()
+        if robot not in busy and robot not in faulted
+    }
+    if not free:
+        return ReallocationResult(
+            unassigned_tasks=sorted(task.task_id for task in moving) + sorted(blocked),
+            reason="no free rover for re-allocation",
+        )
+
+    batteries = None
+    if battery_percent is not None:
+        batteries = {
+            robot: battery_percent[robot]
+            for robot in free
+            if robot in battery_percent
+        }
+
+    allocation = allocate(arena, free, moving, battery_percent=batteries)
+    moves = [
+        ReallocationMove(
+            task_id=assignment.task_id,
+            from_robot=owners.get(assignment.task_id, ""),
+            to_robot=assignment.robot_id,
+            cost_ticks=assignment.cost_ticks,
+            reason=REASON_FAULT,
+        )
+        for assignment in allocation.assignments
+    ]
+    moved = {move.task_id for move in moves}
+    unassigned = sorted(
+        set(blocked) | {task.task_id for task in moving if task.task_id not in moved}
+    )
+    reason = ""
+    if unassigned:
+        reason = allocation.reason or "some tasks found no safe free rover"
+    return ReallocationResult(moves=moves, unassigned_tasks=unassigned, reason=reason)
 
 
 def brute_force_optimal_cost(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
