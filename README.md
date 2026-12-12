@@ -87,7 +87,16 @@ python -m execution.service --hil --seconds 1
 `--hil` runs the execution manager and the bridge against three mock rovers over
 the real UDP packet path. Add `--serve` to open the status and control API. The
 mock rovers check boot identity, sequence and lease, so a rejected packet never
-moves a rover. Poses still come from the API until the camera is wired.
+moves a rover.
+
+Add `--camera 0 --homography config/arena_homography.json` to take poses from
+the camera instead of the API. The file holds four `image_points`, four
+`world_points` and the `markers` map from marker ID to robot ID.
+
+The interactive demo (`python -m backend.app.demo_runner`) uses the same
+manager and bridge. It arms the rovers once at start, because a bench operator
+jogs them without a planner, and it uses a bench pose until you set one with
+`pose <id> <x_m> <y_m> <theta_rad>`.
 
 The benchmark times marker detection on synthetic frames. It is a compute
 check, not a camera measurement. `protocol/vectors.py` holds the frozen Python
