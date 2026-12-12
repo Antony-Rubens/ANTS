@@ -5,12 +5,17 @@ import random
 import pytest
 
 from planning.allocation import (
+    BATTERY_PENALTY_TICKS,
     INFEASIBLE_COST,
     INVALID_INPUT,
+    LOW_BATTERY_PERCENT,
+    PRIORITY_DISCOUNT_TICKS,
     SUCCESS,
     Task,
     allocate,
     brute_force_optimal_cost,
+    cost_breakdown,
+    priority_discount_ticks,
     task_cost,
 )
 from planning.maps import DWELL_TICKS, build_topometric_map
@@ -97,8 +102,117 @@ def test_assignment_records_reason_and_cost(arena):
     assert "dwell" in payload["reason"]
 
 
-def test_task_has_no_battery_cost(arena):
-    """The documented cost has no battery term; this test guards the claim."""
-
+def test_task_has_no_cost_fields(arena):
     task = Task("T1", "N-1-2", "N-5-7")
-    assert set(task.as_dict()) == {"task_id", "pickup_node", "dropoff_node", "priority"}
+    assert set(task.as_dict()) == {
+        "task_id", "pickup_node", "dropoff_node", "priority"
+    }
+
+
+# -- battery term (stated default, pending Team A A-5.2-1) ------------------
+
+def test_default_cost_has_no_battery_or_priority_term(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    terms = cost_breakdown(arena, "N-1-0", task)
+    assert terms["battery_penalty_ticks"] == 0
+    assert terms["priority_discount_ticks"] == 0
+    assert terms["battery_after_percent"] is None
+    assert terms["cost_ticks"] == terms["base_ticks"]
+
+
+def test_low_battery_adds_a_penalty(arena):
+    task = Task("T1", "N-1-0", "N-1-16")
+    healthy = cost_breakdown(arena, "N-1-0", task, battery_percent=100.0)
+    weak = cost_breakdown(arena, "N-1-0", task, battery_percent=45.0)
+    assert healthy["battery_penalty_ticks"] == 0
+    assert weak["battery_after_percent"] < LOW_BATTERY_PERCENT
+    assert 0 < weak["battery_penalty_ticks"] <= BATTERY_PENALTY_TICKS
+    assert weak["cost_ticks"] > healthy["cost_ticks"]
+    assert weak["base_ticks"] == healthy["base_ticks"]
+
+
+def test_battery_penalty_is_capped(arena):
+    from planning.allocation import battery_penalty_ticks
+
+    assert battery_penalty_ticks(100.0) == 0
+    assert battery_penalty_ticks(LOW_BATTERY_PERCENT) == 0
+    assert battery_penalty_ticks(10.0) == BATTERY_PENALTY_TICKS
+    assert battery_penalty_ticks(5.0) == BATTERY_PENALTY_TICKS
+
+
+def test_battery_below_reserve_is_infeasible(arena):
+    task = Task("T1", "N-1-0", "N-1-16")
+    assert task_cost(arena, "N-1-0", task, battery_percent=11.0) == INFEASIBLE_COST
+    result = allocate(
+        arena, {"r1": "N-1-0"}, [task], battery_percent={"r1": 11.0}
+    )
+    assert result.assignments == []
+    assert result.unassigned_tasks == ["T1"]
+
+
+def test_battery_must_be_in_range(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    for value in (-1.0, 101.0, None):
+        result = allocate(
+            arena, {"r1": "N-1-0"}, [task], battery_percent={"r1": value}
+        )
+        assert result.status == INVALID_INPUT
+    unknown = allocate(
+        arena, {"r1": "N-1-0"}, [task], battery_percent={"r9": 50.0}
+    )
+    assert unknown.status == INVALID_INPUT
+
+
+def test_battery_after_is_recorded_on_the_assignment(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    result = allocate(
+        arena, {"r1": "N-1-0"}, [task], battery_percent={"r1": 80.0}
+    )
+    payload = result.assignments[0].as_dict()
+    assert payload["battery_after_percent"] < 80.0
+    assert payload["base_ticks"] > 0
+    assert payload["cost_ticks"] == payload["base_ticks"] + payload["battery_penalty_ticks"]
+
+
+def test_hungarian_with_batteries_matches_brute_force(arena):
+    rng = random.Random(11)
+    nodes = list(arena.nodes)
+    for _trial in range(5):
+        rovers = {f"r{i}": rng.choice(nodes) for i in range(3)}
+        tasks = [Task(f"T{i}", rng.choice(nodes), rng.choice(nodes)) for i in range(3)]
+        batteries = {robot: rng.uniform(30.0, 100.0) for robot in rovers}
+        result = allocate(
+            arena, rovers, tasks, battery_percent=batteries
+        )
+        optimum = brute_force_optimal_cost(
+            arena, rovers, tasks, battery_percent=batteries
+        )
+        assert result.total_cost_ticks == optimum
+
+
+# -- priority term (stated default, pending Team A A-5.2-2) ----------------
+
+def test_priority_discount_is_capped(arena):
+    assert priority_discount_ticks(0) == 0
+    assert priority_discount_ticks(-2) == 0
+    assert priority_discount_ticks(3) == 3 * PRIORITY_DISCOUNT_TICKS
+    assert priority_discount_ticks(99) == 3 * PRIORITY_DISCOUNT_TICKS
+
+
+def test_priority_decides_which_task_gets_the_last_rover(arena):
+    low = Task("T-low", "N-1-6", "N-1-2", priority=0)
+    high = Task("T-high", "N-1-11", "N-1-16", priority=3)
+    low_terms = cost_breakdown(arena, "N-1-9", low)
+    high_terms = cost_breakdown(arena, "N-1-9", high)
+    assert low_terms["base_ticks"] == high_terms["base_ticks"]
+    assert high_terms["cost_ticks"] == low_terms["cost_ticks"] - 3 * PRIORITY_DISCOUNT_TICKS
+
+    result = allocate(arena, {"r1": "N-1-9"}, [low, high])
+    assert [a.task_id for a in result.assignments] == ["T-high"]
+    assert result.unassigned_tasks == ["T-low"]
+
+
+def test_priority_never_makes_a_cost_negative(arena):
+    short = Task("T1", "N-1-2", "N-1-2", priority=3)
+    terms = cost_breakdown(arena, "N-1-0", short, battery_percent=100.0)
+    assert terms["cost_ticks"] == 0

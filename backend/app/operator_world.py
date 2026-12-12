@@ -153,6 +153,10 @@ class OperatorWorld:
                 }
                 return self.planner_status
 
+            batteries = {
+                robot_id: self.rovers[robot_id]["battery"]
+                for robot_id in free_rovers
+            }
             allocation = allocate(
                 self.arena,
                 free_rovers,
@@ -165,6 +169,7 @@ class OperatorWorld:
                     )
                     for t in queued
                 ],
+                battery_percent=batteries,
             )
 
             by_id = {t["task_id"]: t for t in queued}
