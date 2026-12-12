@@ -162,7 +162,7 @@ def main(argv=None):
 def _run_hil(args):
     """Run the supervised stack: three mock rovers, the bridge and the API."""
 
-    pose_source = None
+    camera_source = None
     if args.camera is not None and args.frames is not None:
         print("choose --camera or --frames, not both", file=sys.stderr)
         return 2
@@ -173,7 +173,7 @@ def _run_hil(args):
             return 2
         from perception.camera_source import CameraPoseSource, load_calibration
 
-        pose_source = (load_calibration(args.homography), CameraPoseSource)
+        camera_source = (CameraPoseSource, load_calibration(args.homography))
     manager = None
     if args.zones:
         from execution.manager import ExecutionManager
@@ -188,9 +188,9 @@ def _run_hil(args):
             robot_ids=("r1", "r2", "r3"), zones=zones)
     live = LiveSession(tick_s=args.tick, camera=args.camera,
                        frames=args.frames, manager=manager)
-    if pose_source is not None:
-        config, factory = pose_source
-        live.pose_source = factory.from_config(live.manager, config)
+    if camera_source is not None:
+        factory, config = camera_source
+        live.set_pose_source(factory.from_config(live.manager, config))
     live.start()
     try:
         if args.seconds:
