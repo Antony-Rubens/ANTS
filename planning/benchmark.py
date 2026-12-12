@@ -127,13 +127,21 @@ def run_benchmark(
 
 
 def summarise(runs):
+    # S8 is run at several robot counts. One row per count keeps a timeout at
+    # 8 rovers from hiding inside a "3 robots" label.
     by_scenario = {}
     for run in runs:
-        by_scenario.setdefault(run["scenario_id"], []).append(run)
+        by_scenario.setdefault((run["scenario_id"], run["robots"]), []).append(run)
+
+    counts_per_id = {}
+    for scenario_id, _robots in by_scenario:
+        counts_per_id[scenario_id] = counts_per_id.get(scenario_id, 0) + 1
 
     summary = []
-    for scenario_id in sorted(by_scenario, key=lambda s: (len(s), s)):
-        group = by_scenario[scenario_id]
+    for key in sorted(by_scenario, key=lambda k: (len(k[0]), k[0], k[1])):
+        scenario_id, robots = key
+        group = by_scenario[key]
+        label = scenario_id if counts_per_id[scenario_id] == 1 else f"{scenario_id}-{robots}"
         successes = [r for r in group if r["status"] == "SUCCESS"]
         interval = wilson_interval(len(successes), len(group))
         solve_times = [r["solve_time_s"] for r in group]
@@ -141,6 +149,7 @@ def summarise(runs):
         summary.append(
             {
                 "scenario_id": scenario_id,
+                "label": label,
                 "title": group[0]["title"],
                 "robots": group[0]["robots"],
                 "runs": len(group),
@@ -190,7 +199,7 @@ def to_markdown(benchmark):
         expansions = f"{row['expansions_median']}/{row['expansions_p95']}/{row['expansions_max']}"
         lines.append(
             "| {id} | {robots} | {runs} | {rate:.2f} | {ci} | {p50:.4f} | {p95:.4f} | {exp} | {fb} | {to} | {mk} | {mk_s:.2f} |".format(
-                id=row["scenario_id"],
+                id=row["label"],
                 robots=row["robots"],
                 runs=row["runs"],
                 rate=row["success_rate"],
@@ -210,7 +219,7 @@ def to_markdown(benchmark):
         lines.extend(["", "## Failure reasons", ""])
         for row in failures:
             for reason in row["failures"]:
-                lines.append(f"- {row['scenario_id']}: {reason}")
+                lines.append(f"- {row['label']}: {reason}")
 
     lines.extend(
         [

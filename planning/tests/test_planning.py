@@ -186,6 +186,25 @@ def test_node_limit_falls_back_or_reports_timeout(arena):
         assert "fallback" in result.reason
 
 
+def test_s8_with_ten_rovers_promotes_the_blocked_rover(arena):
+    """The fallback must repair a start-tick deadlock, not call it a timeout."""
+
+    from planning.scenarios import s8_scale
+
+    result = plan_multi_robot(arena, s8_scale(10).agents, time_limit_s=10.0)
+    assert result.status == SUCCESS
+    assert result.fallback_used is True
+    assert len(result.plans) == 10
+
+    paths = {
+        robot: tuple((w.node_id, w.planned_tick) for w in plan.waypoints)
+        for robot, plan in result.plans.items()
+    }
+    counts = count_by_kind(detect_conflicts(arena, paths))
+    assert counts[VERTEX] == 0
+    assert counts[EDGE] == 0
+
+
 def test_vertex_conflict_semantics(arena):
     """Same node at the same tick counts once per node/tick pair."""
 

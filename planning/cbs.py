@@ -28,7 +28,12 @@ from .plans import (
     Plan,
     empty_plan,
 )
-from .st_a_star import path_edge_constraints, space_time_a_star
+from .st_a_star import (
+    HORIZON_SLACK_TICKS,
+    MIN_HORIZON_TICKS,
+    path_edge_constraints,
+    space_time_a_star,
+)
 
 CBS_NODE_LIMIT = 3000
 OFFLINE_TIME_LIMIT_S = 60.0
@@ -40,6 +45,12 @@ OFFLINE_TIME_LIMIT_S = 60.0
 REPORTED_A_STAR_HORIZON_TICKS = 200
 A_STAR_HORIZON_TICKS = None
 DWELL_TICKS = 1
+# A crowded instance can force a long wait, so a fallback agent that finds no
+# route is retried with extra horizon before the whole batch is called
+# infeasible. S8 with 8 rovers failed on this, not on the map.
+FALLBACK_HORIZON_STEPS = (0, 200, 600, 1400)
+FALLBACK_ORDERINGS = ("longest_first", "shortest_first")
+FALLBACK_REPAIR_ROUNDS = 6
 
 
 @dataclass
@@ -275,48 +286,49 @@ def _make_plans(arena, normalised, paths, planner, fallback=False):
     return plans
 
 
-def prioritised_planning(arena, agents, horizon=A_STAR_HORIZON_TICKS, parked=None, dwell=DWELL_TICKS):
-    """Bounded-time fallback: plan rovers in priority order, then validate.
+@dataclass
+class _GreedyAttempt:
+    status: str
+    paths: dict = field(default_factory=dict)
+    reason: str = ""
 
-    Priority is the length of each rover's own shortest route, longest first.
-    A rover that cannot be planned returns NO_PATH for itself and blocks the
-    batch: the caller must then hold, not execute a partial plan.
-    """
 
-    normalised, error = _agent_starts(agents)
-    if normalised is None:
-        return CBSResult(INVALID_INPUT, reason=error)
+def _base_horizon(horizon, probe):
+    """Explicit horizon, or the same length-aware rule as the A* search."""
 
-    parked = parked or {}
-    order = []
-    for robot_id, (start, goal, _task) in normalised.items():
-        probe = space_time_a_star(arena, start, goal, horizon=horizon, static_blocked=set(parked.values()))
-        if probe.status != SUCCESS:
-            return CBSResult(NO_PATH, reason=f"{robot_id}: {probe.reason}")
-        order.append((probe.cost, robot_id, probe.path))
+    if horizon is not None:
+        return int(horizon)
+    return max(MIN_HORIZON_TICKS, probe.cost * 3 + HORIZON_SLACK_TICKS)
 
-    order.sort(key=lambda item: (-item[0], item[1]))
+
+def _plan_in_order(arena, normalised, order, horizon, probes, parked):
+    """Plan one order. A blocked agent gets extra horizon before giving up."""
 
     paths = {}
     vertex_constraints = set()
     edge_constraints = set()
 
-    for _cost, robot_id, _probe_path in order:
+    for robot_id in order:
         start, goal, _task = normalised[robot_id]
-        search = space_time_a_star(
-            arena,
-            start,
-            goal,
-            horizon=horizon,
-            vertex_constraints=vertex_constraints,
-            edge_constraints=edge_constraints,
-            static_blocked=set(parked.values()),
-        )
-        if search.status != SUCCESS:
-            return CBSResult(
+        base = _base_horizon(horizon, probes[robot_id])
+        search = None
+        for extra in FALLBACK_HORIZON_STEPS:
+            search = space_time_a_star(
+                arena,
+                start,
+                goal,
+                horizon=base + extra,
+                vertex_constraints=vertex_constraints,
+                edge_constraints=edge_constraints,
+                static_blocked=set(parked.values()),
+            )
+            if search.status == SUCCESS:
+                break
+        if search is None or search.status != SUCCESS:
+            reason = search.reason if search else "no search result"
+            return _GreedyAttempt(
                 NO_PATH,
-                reason=f"{robot_id}: prioritised fallback found no safe route ({search.reason})",
-                fallback_used=True,
+                reason=f"{robot_id}: prioritised fallback found no safe route ({reason})",
             )
         paths[robot_id] = search.path
         for node_id, tick in search.path:
@@ -324,17 +336,87 @@ def prioritised_planning(arena, agents, horizon=A_STAR_HORIZON_TICKS, parked=Non
         for constraint in path_edge_constraints(search.path):
             edge_constraints.add(constraint)
 
-    conflicts = detect_conflicts(arena, paths, parked)
-    if any(conflict.kind in CBS_CONFLICT_KINDS for conflict in conflicts):
-        return CBSResult(
-            INVALID_INPUT,
-            reason="prioritised fallback produced a conflicting route",
-            conflicts=conflicts,
-            fallback_used=True,
-        )
+    return _GreedyAttempt(SUCCESS, paths)
 
-    plans = _make_plans(arena, normalised, paths, "prioritised_fallback")
-    return CBSResult(SUCCESS, plans, conflicts=conflicts, fallback_used=True)
+
+def prioritised_planning(arena, agents, horizon=A_STAR_HORIZON_TICKS, parked=None, dwell=DWELL_TICKS):
+    """Bounded-time fallback: plan rovers in a priority order, then validate.
+
+    Order: longest own shortest route first, then shortest first.
+
+    Within one order a blocked agent is retried with extra horizon. If it is
+    still blocked, it is promoted to the front of the order and the batch is
+    planned again, up to ``FALLBACK_REPAIR_ROUNDS`` times. Promotion matters
+    when a rover's only exit is used at the same tick by an earlier rover: no
+    amount of waiting helps, but swapping the order does (S8 with 8 and 10
+    rovers failed on exactly this).
+
+    A rover that still cannot be planned blocks the batch: the caller must
+    then hold, not execute a partial plan.
+    """
+
+    normalised, error = _agent_starts(agents)
+    if normalised is None:
+        return CBSResult(INVALID_INPUT, reason=error)
+    if arena is None:
+        return CBSResult(INVALID_INPUT, reason="missing map")
+
+    parked = parked or {}
+    probes = {}
+    for robot_id, (start, goal, _task) in sorted(normalised.items()):
+        probe = space_time_a_star(
+            arena, start, goal, horizon=horizon, static_blocked=set(parked.values())
+        )
+        if probe.status != SUCCESS:
+            return CBSResult(NO_PATH, reason=f"{robot_id}: {probe.reason}", fallback_used=True)
+        probes[robot_id] = probe
+
+    order = sorted(probes, key=lambda rid: (-probes[rid].cost, rid))
+    promoted = set()
+    last_reason = ""
+    last_conflicts = []
+
+    for _round in range(FALLBACK_REPAIR_ROUNDS):
+        attempt = _plan_in_order(arena, normalised, order, horizon, probes, parked)
+        blocked = ""
+        if attempt.status == SUCCESS:
+            conflicts = detect_conflicts(arena, attempt.paths, parked)
+            blocking_conflicts = [
+                conflict for conflict in conflicts
+                if conflict.kind in CBS_CONFLICT_KINDS
+            ]
+            if not blocking_conflicts:
+                plans = _make_plans(
+                    arena, normalised, attempt.paths, "prioritised_fallback"
+                )
+                return CBSResult(SUCCESS, plans, conflicts=conflicts, fallback_used=True)
+            last_reason = "prioritised fallback produced a conflicting route"
+            last_conflicts = conflicts
+            blocked = blocking_conflicts[0].robot_a
+        else:
+            last_reason = attempt.reason
+            blocked = attempt.reason.split(":", 1)[0].strip()
+
+        # Promote the cause of the failure and plan the batch again.
+        if blocked in order and blocked not in promoted:
+            promoted.add(blocked)
+            order = [blocked] + [rid for rid in order if rid != blocked]
+            continue
+
+        # Promotion cannot help. Try the shortest-first order once.
+        shortest = sorted(probes, key=lambda rid: (probes[rid].cost, rid))
+        if order != shortest:
+            order = shortest
+            promoted = set()
+            continue
+        break
+
+    return CBSResult(
+        NO_PATH,
+        reason=last_reason or "prioritised fallback found no safe route",
+        conflicts=last_conflicts,
+        fallback_used=True,
+    )
 
 
 def _fallback(arena, normalised, horizon, parked, reason, expansions, generated):
