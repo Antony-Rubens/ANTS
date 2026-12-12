@@ -6,6 +6,13 @@ import pytest
 
 from execution.live import LiveSession
 from execution.manager import ExecutionManager
+from perception.pose_feeder import StaticPoseFeeder
+
+
+def make_demo(*args, **kwargs):
+    from backend.app.demo_runner import DemoRunner
+
+    return DemoRunner(*args, pose_feeder=StaticPoseFeeder(), **kwargs)
 from hil.udp_runner import HILRunner
 from perception.poses import VALID, PoseMessage
 from protocol.packet import ARM, VEL, Packet
@@ -176,14 +183,14 @@ def test_live_session_status_reports_the_packet_counts(live):
 
 
 def test_demo_runner_uses_the_same_authority_on_the_hil_path():
-    from backend.app.demo_runner import DemoRunner
-
-    runner = DemoRunner(port=0, robot_ids=(1,))
+    runner = make_demo(port=0, robot_ids=(1,))
     runner.start()
     try:
         node = runner.hil.nodes[0]
         assert node.authority is not None
         assert node.rover.state == "IDLE"  # pre-armed by the bench
+        assert wait_for(lambda: runner.server.get_endpoint(1) is not None)
+        runner.move(1, 0.1, 0.0)
         assert runner.execution.rovers["r1"].pose is not None
     finally:
         runner.stop()
@@ -205,15 +212,19 @@ def test_a_camera_frame_sets_the_manager_pose_without_the_api():
         def release(self):
             pass
 
+    from perception.pose_feeder import PoseFeeder
+
     session = LiveSession(robot_ids=(1,), start_hil=False)
+    session.feeder = PoseFeeder(
+        session.manager,
+        CameraPoseSource(session.manager, matrix, {7: 1}),
+        capture=FakeCapture(),
+    )
     session.start()
     try:
-        session.pose_source = CameraPoseSource(session.manager, matrix, {7: 1})
-        session._capture = FakeCapture()
         session.step()
         pose = session.manager.rovers["r1"].pose
         assert pose is not None and pose.validity == "VALID"
-        assert session.pose_updates == 1
         assert session.status()["pose_updates"] == 1
     finally:
         session.stop()
@@ -234,13 +245,13 @@ def test_recorded_frames_feed_the_pose_source_without_a_camera(tmp_path):
 
     session = LiveSession(robot_ids=(1,), start_hil=False,
                           frames=str(tmp_path))
-    session.pose_source = CameraPoseSource(session.manager, matrix, {7: 1})
+    session.set_pose_source(CameraPoseSource(session.manager, matrix, {7: 1}))
     session.start()
     try:
         first = session.step()
         session.step()
-        assert session.pose_updates == 2
-        assert session.camera_errors == 0
+        assert session.status()["pose_updates"] == 2
+        assert session.status()["camera_errors"] == 0
         assert session.status()["frames"] == str(tmp_path)
         assert session.manager.rovers["r1"].pose.validity == "VALID"
         assert first == [] or first is not None

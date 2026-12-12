@@ -5,6 +5,11 @@ import time
 import pytest
 
 from backend.app.demo_runner import DemoRunner
+from perception.pose_feeder import StaticPoseFeeder
+
+
+def make_demo(**kwargs):
+    return DemoRunner(pose_feeder=StaticPoseFeeder(), **kwargs)
 
 
 def wait_for(predicate, timeout=3.0, interval=0.01):
@@ -18,7 +23,7 @@ def wait_for(predicate, timeout=3.0, interval=0.01):
 
 @pytest.fixture
 def demo():
-    runner = DemoRunner(port=0, robot_ids=(1,))
+    runner = make_demo(port=0, robot_ids=(1,))
     runner.start()
     try:
         assert wait_for(lambda: runner.server.get_endpoint(1) is not None), \

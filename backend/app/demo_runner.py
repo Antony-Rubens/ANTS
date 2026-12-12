@@ -4,17 +4,20 @@ The demo drives the same execution manager and bridge as the supervised stack,
 so a command follows the same rules: the manager decides, the bridge builds the
 packet, and the mock rover checks boot identity, sequence and lease.
 
-Two demo concessions are explicit. First, the rovers are armed once at start,
-because a bench operator jogs them without a planner. Second, poses come from a
-bench pose at the arena origin until the camera is mounted; `set_pose` replaces
-it from a calibration run.
+The demo gets its poses from the same camera or recorded-frame feeder as the
+live stack. There is no fixed bench pose. If you cannot give the demo a camera
+or a frame folder, it has no pose and refuses to move.
+
+The one demo concession is that the bench arms the rovers at start, because an
+operator jogs them without a planner.
 """
 
+import argparse
 import math
 import threading
 import time
 
-from protocol.packet import ARM, CMD_PACKET, VEL, Packet
+from protocol.packet import CMD_PACKET, Packet
 from backend.app.udp_server import UDPServer
 from backend.app.rover_manager import RoverManager
 from execution.bridge import RoverBridge, robot_key
@@ -27,12 +30,13 @@ class DemoRunner:
     REFRESH_INTERVAL = 0.2
 
     def __init__(self, host="127.0.0.1", port=5005, clock=None,
-                 robot_ids=(1, 2, 3)):
+                 robot_ids=(1, 2, 3), pose_feeder=None):
         self.clock = clock or time.monotonic
         ids = tuple(robot_ids)
         if len(set(ids)) != len(ids):
             raise ValueError("robot_ids must be unique")
         self.robot_ids = ids
+        self.pose_feeder = pose_feeder
         keys = tuple(robot_key(robot_id) for robot_id in ids)
         self.execution = ExecutionManager(robot_ids=keys, clock=self.clock)
         # The bench arms the rovers at start, so the bridge sends VEL first.
@@ -59,9 +63,8 @@ class DemoRunner:
         # Serialize the complete command lifecycle, including refresh-worker
         # replacement, against other movement requests and safety commands.
         self._lifecycle_locks = {robot_id: threading.Lock() for robot_id in ids}
-        # A bench pose lets an operator jog before the camera is mounted.
-        for robot_id in ids:
-            self._use_bench_pose(robot_id)
+        if pose_feeder is not None:
+            pose_feeder.bind(self.execution)
 
     # -- lifecycle --------------------------------------------------------
     def start(self):
@@ -86,11 +89,8 @@ class DemoRunner:
             raise
         self.running = True
 
-    def _use_bench_pose(self, robot_id):
-        self.set_pose(robot_id, 0.0, 0.0, 0.0)
-
     def set_pose(self, robot_id, x_m, y_m, theta_rad=0.0):
-        """Publish a pose from a calibration run instead of the bench pose."""
+        """Publish one pose by hand, for a quick bench check."""
 
         pose = PoseMessage(
             robot_id=robot_key(robot_id), x_m=float(x_m), y_m=float(y_m),
@@ -121,16 +121,12 @@ class DemoRunner:
                       lease_ms=1000, command=command)
 
     def _dispatch(self, robot_id):
-        """Send this rover's packets from the manager and the bridge."""
+        """Refresh the pose, then send this rover's packets from the manager."""
 
+        if self.pose_feeder is not None:
+            self.pose_feeder.update(self.clock())
         for packet in self.bridge.command_packets(only=(robot_id,)):
             self.server.send_to_rover(packet)
-
-    def _dispatch_packet(self, robot_id, command, linear=0.0, angular=0.0):
-        """Kept for callers that build one packet directly (diagnostics)."""
-
-        return self.server.send_to_rover(
-            self._packet(robot_id, command, linear, angular))
 
     # -- operator commands ------------------------------------------------
     def arm(self, robot_id):
@@ -148,6 +144,8 @@ class DemoRunner:
                 raise RuntimeError("DemoRunner is shutting down")
             with self._lifecycle_locks[robot_id]:
                 self._cancel_refresh(robot_id)
+                if self.pose_feeder is not None:
+                    self.pose_feeder.update(self.clock())
                 self.execution.jog(robot_key(robot_id), linear, angular,
                                    now=self.clock())
                 try:
@@ -289,11 +287,44 @@ class DemoRunner:
                 raise failure
 
 
-def main():
-    runner = DemoRunner()
+def build_pose_feeder(manager, camera=None, frames=None, homography=None):
+    """Camera or recorded frames, with the calibration record they need."""
+
+    from perception.camera_source import CameraPoseSource, load_calibration
+    from perception.pose_feeder import PoseFeeder
+
+    if camera is None and frames is None:
+        return None
+    if homography is None:
+        raise ValueError("--camera and --frames need --homography")
+    source = CameraPoseSource.from_config(manager, load_calibration(homography))
+    return PoseFeeder(manager=manager, pose_source=source, camera=camera,
+                      frames=frames)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="ANTS interactive demo")
+    parser.add_argument("--camera", type=int, default=None)
+    parser.add_argument("--frames", default=None)
+    parser.add_argument("--homography", default=None)
+    parser.add_argument("--port", type=int, default=5005)
+    args = parser.parse_args(argv)
+
+    runner = DemoRunner(port=args.port)
+    try:
+        runner.pose_feeder = build_pose_feeder(
+            runner.execution, args.camera, args.frames, args.homography)
+        if runner.pose_feeder is None:
+            print("Give the demo a pose source: --camera 0 --homography FILE "
+                  "or --frames DIR --homography FILE.")
+            return 2
+        runner.pose_feeder.open()
+    except (ValueError, RuntimeError) as exc:
+        print(f"Pose source failed: {exc}")
+        return 2
     runner.start()
     print(f"ANTS UDP/HIL demo ready at {runner.server.local_address}. Type 'help' for commands.")
-    print("Rovers are armed at start. Poses are bench poses until you set one.")
+    print("Rovers are armed at start. Poses come from the camera or frame folder.")
     try:
         while True:
             try:
@@ -328,7 +359,8 @@ def main():
     finally:
         runner.stop()
         print("ANTS demo stopped.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
