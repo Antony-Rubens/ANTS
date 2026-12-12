@@ -109,12 +109,19 @@ Owner: Date: Evidence:
 
 ## 5.2 Task allocation
 
+Team B has added a battery term and a priority term with default values, so
+the work is not blocked. The defaults are listed in
+`docs/TEAM_B_VERIFICATION.md` section 5. Your answer replaces them; the rule
+stays the same.
+
 ### A-5.2-1 — Battery model
 Question: Give the battery scale and unit (percent or volts), the low and
 critical thresholds, the consumption model (per metre, per tick or per task),
 the reserve needed to return to a charger, and the charger node IDs.
 Why: the current cost has no battery term; it is
 `travel to pickup + pickup to drop-off + 1 dwell tick`, in ticks.
+Default in use: 0.35 % per metre, 10 % reserve, 40 % low limit, one charger at
+`N-1-0`, maximum penalty 40 ticks.
 Answer:
 Owner: Date: Evidence:
 
@@ -123,6 +130,7 @@ Question: Give the priority range, whether a high-priority task may pre-empt a
 running task, the maximum wait allowed for a low-priority task, and whether
 priority may break first-in-first-out order.
 Why: the allocator takes a `priority` field but the cost ignores it.
+Default in use: priority 0..3, 30 ticks discount per level.
 Answer:
 Owner: Date: Evidence:
 

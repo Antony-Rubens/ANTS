@@ -93,10 +93,36 @@ same edge while it is still occupied.
 
 ## 5. Allocation cost (section 5.2)
 
-`C(i, j) = Dijkstra travel time (start -> pickup) + Dijkstra travel time
-(pickup -> drop-off) + 1 dwell tick`, in ticks. The tests compare the
-Hungarian result against brute-force optimal assignments on random 3 x 3
-instances. Battery-aware cost is not implemented and is not claimed.
+The base cost is `C(i, j) = Dijkstra travel time (start -> pickup) + Dijkstra
+travel time (pickup -> drop-off) + 1 dwell tick`, in ticks. The tests compare
+the Hungarian result against brute-force optimal assignments on random 3 x 3
+instances.
+
+Two extra terms are implemented with **stated defaults**, because Team A has
+not supplied the real values yet (`docs/TEAM_B_INPUTS_FROM_TEAM_A.md`, items
+A-5.2-1 and A-5.2-2). Both terms are in tick units, so the objective stays in
+one unit and the Hungarian algorithm needs no change.
+
+| Term | Default in use | Rule |
+| --- | --- | --- |
+| Battery | percent 0..100 | A rover must finish the task and reach a charger while keeping 10 % in hand, else the pair is infeasible |
+| Use per map leg | 0.35 % per metre | 0.0175 % per tick at 20 ticks/m |
+| Reserve | 10 % | kept at the end of the task |
+| Low battery | 40 % | below this a rover pays a penalty |
+| Battery penalty | 40 ticks maximum | linear from the low limit down to the reserve |
+| Charger nodes | `N-1-0` | shown as one corner charger |
+| Priority | 0..3 | 30 ticks discount per level, capped at 3 levels |
+| Cost floor | 0 ticks | a discount never makes the objective negative |
+
+Every `Assignment` records `base_ticks`, `battery_penalty_ticks`,
+`priority_discount_ticks` and `battery_after_percent`, so the report can show
+the documented cost and each extra term separately. The dashboard passes each
+rover's battery to `allocate`, so a weak rover loses a close call.
+
+These numbers are assumptions, not validated settings. When Team A answers
+A-5.2-1 and A-5.2-2, change the constants at the top of
+`planning/allocation.py` and re-run the allocation tests. The tests check the
+rule (penalty, reserve, discount, cap), not the exact default values.
 
 ## 6. Deviations from the reported settings (section 5.3)
 
@@ -122,10 +148,39 @@ Results are in `docs/TEAM_B_BENCHMARKS.md`. They are L2 software results only.
 The earlier 38/48 = 79.2 % figure and the 2.3x figure are not reproduced or
 endorsed: the original scenario set is not in the repository.
 
-## 8. Known limitations
+## 8. S8 fallback repair (sections 5.3 and 5.4)
+
+Two problems were in the S8 result.
+
+1. **Benchmark rows mixed robot counts.** Every S8 scale (3, 4, 6, 8 and 10
+   rovers) was grouped under one `S8` row. The row showed "3 robots" while it
+   also held a 10-robot timeout. `summarise` now groups by scenario and robot
+   count, so the rows are `S8-3` ... `S8-10`.
+2. **The fallback gave up on a start-tick deadlock.** At 8 and 10 rovers a
+   later rover's only exit was used by an earlier rover at the same tick, so
+   no amount of waiting could help and the batch became `TIMEOUT`. The
+   fallback now:
+   - retries the blocked rover with +200, +600 and +1400 extra ticks of
+     horizon;
+   - promotes the blocked rover to the front of the order and replans, up to
+     `FALLBACK_REPAIR_ROUNDS = 6` times;
+   - tries the shortest-first order once when promotion cannot help.
+
+Observed on this machine: `S8-8` plans in about 1.1 s with CBS and no
+fallback, and `S8-10` plans in about 1.8 s with CBS hitting the 3 000-node
+limit and the repaired fallback producing a conflict-free plan. Both were
+`TIMEOUT` or partly failed before the change. All scale runs are still
+simulation-only (L2).
+
+## 9. Known limitations
 
 - Map geometry is a documented rebuild. Both teams must confirm cell pitch,
   arena size, station cells and world-frame axes before integration.
+- Battery and priority terms use stated defaults, not measured values. The
+  battery drain rate, reserve, low limit, charger node and priority range need
+  Team A's confirmation.
+- The 10-rover S8 case needs the repaired fallback. It is a planning result
+  only; 10 rovers in this arena is not a validated fleet size.
 - The arena has no physical passing bays. S1 passes by using the cross-aisle
   loop, not by a widening, so a width-aware bay model is still missing.
 - Corridor conflicts are reported, not resolved by CBS. The execution manager
