@@ -96,8 +96,15 @@ the real lens, the real marker sheet or the real latency.
 
 - `execution/bridge.py` joins the packet path to the manager. Telemetry sets
 the boot identity, a new identity forces DISARMED and a new pose, arm and plan.
-Each tick the bridge sends one VEL packet while a rover runs, a STOP when the
-supervisor asks for no motion, and no packet when the rover is not armed.
+Each tick the bridge sends ARM once when a rover starts running, one VEL packet
+while it runs, a STOP when it must hold, DISARM when it is disarmed and a
+latched ESTOP when the operator latches one.
+- `execution/live.py` runs that bridge over a real UDP socket against the three
+mock rovers. `python -m execution.service --hil` starts it, and `--serve` adds
+the API. The mock rovers check every command with `CommandAuthority` on the
+receiving side, so an unknown boot identity, a duplicate sequence or an expired
+lease cannot move a rover. A rover whose lease runs out stops by itself.
+  Run: `python -m execution.service --hil --seconds 1`.
 - `protocol/vectors.py` freezes the public vectors C1-C4, T1 and X1 as hex. Any
 change to the field order, byte order, magic, version, command or state breaks
 the test on purpose. Python passes all six. The same vectors are still to be
@@ -107,7 +114,8 @@ Evidence: `execution/tests` and `backend/tests/test_section4_hil.py` cover the
 lease, sequence rollover, boot change, ESTOP latch, plan validation, hold on a
 stale pose, route replacement, fault and recovery, zone contention, direction
 lock, clearance release, wait cycles, the endpoints, the CLI, telemetry to
-chassis-command bridging, three mock rovers and pose replay. All of this is L2
+chassis-command bridging, three mock rovers, pose replay, and one live session
+that moves, holds, stops and reboots a mock rover over UDP. All of this is L2
 (simulation) or L3 (mock rovers over the real packet path), never L4.
 
 ## Still open in section 4.4

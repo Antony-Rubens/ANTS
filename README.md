@@ -81,7 +81,13 @@ FastAPI status/control endpoints.
 python -m execution.service --status
 python -m execution.service --serve
 python -m perception.benchmark --frames 200 --markers 3
+python -m execution.service --hil --seconds 1
 ```
+
+`--hil` runs the execution manager and the bridge against three mock rovers over
+the real UDP packet path. Add `--serve` to open the status and control API. The
+mock rovers check boot identity, sequence and lease, so a rejected packet never
+moves a rover. Poses still come from the API until the camera is wired.
 
 The benchmark times marker detection on synthetic frames. It is a compute
 check, not a camera measurement. `protocol/vectors.py` holds the frozen Python
