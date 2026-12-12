@@ -172,7 +172,39 @@ limit and the repaired fallback producing a conflict-free plan. Both were
 `TIMEOUT` or partly failed before the change. All scale runs are still
 simulation-only (L2).
 
-## 9. Known limitations
+## 9. Settings, replan policy and re-allocation
+
+One file holds every value that waits on Team A:
+`config/team_b_settings.json`. Each block names its input ID. A test compares
+the map block with `planning/maps.py` and the allocation block with
+`planning/allocation.py`, so an edit that disagrees with the code fails with a
+short message. `planning/settings.py` loads and validates the file and raises a
+clear error for a missing file, bad JSON, a missing block or an out-of-range
+number.
+
+`planning/replanning.py` holds the replan policy: stale pose, 40 blocked ticks,
+fault, new task, operator request or failed plan. Two replans are at least
+20 ticks apart, except after a fault. A failed plan is retried at most twice.
+The values are in the settings file.
+
+`planning/allocation.reallocation_moves` holds the re-allocation rule: only a
+rover fault moves a task, a task moves at most twice, and a task that finds no
+safe free rover is reported. The dashboard does not yet call it on a live
+fault; that needs the execution manager link.
+
+## 10. Dashboard log and access (section 5.5)
+
+- `/api/log.csv` saves the event feed, `/api/tasks.csv` saves the task table and
+  `/api/log.json` saves the full state. The page has a "Save log" link.
+- `/api/config` states the role, the rights and whether a token is needed.
+- If `ANTS_DASHBOARD_TOKEN` is set, task and replan requests need the
+  `X-ANTS-Token` header and the WebSocket needs `?token=`. Reads stay open on
+  the local network. With the variable unset, the dashboard behaves as before.
+- The live rover feed is **not** connected: the pose message is still missing
+  from Team A (input A-5.5-1). The dashboard shows simulated motion.
+- There are no frontend automated tests and no deployment yet.
+
+## 11. Known limitations
 
 - Map geometry is a documented rebuild. Both teams must confirm cell pitch,
   arena size, station cells and world-frame axes before integration.
@@ -187,3 +219,6 @@ simulation-only (L2).
   owns zone reservations.
 - Mock rover motion in the dashboard is simulated. No UDP path is used there.
 - The dashboard is a viewer. It never sends wheel commands.
+- The dashboard has no live rover feed, no frontend automated tests and no
+  deployment. The log is in memory; a restart clears it.
+- The re-allocation function is tested but not wired to a live fault.
