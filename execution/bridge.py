@@ -31,13 +31,11 @@ def robot_key(robot_id):
 
 class RoverBridge:
     def __init__(self, manager, lease_ms=DEFAULT_LEASE_MS, clock=None,
-                 arm_rover=True):
+                 assume_armed=False):
         if not 0 < lease_ms <= 65535:
             raise ValueError("lease_ms must be 1..65535")
         self.manager = manager
         self.lease_ms = lease_ms
-        # A bench demo arms its rovers once at start, so it sends no ARM here.
-        self.arm_rover = arm_rover
         self.clock = clock or time.monotonic
         self._sequences = {}
         self._sessions = {}
@@ -45,6 +43,11 @@ class RoverBridge:
         self._last_command = {}
         self._estop = {}
         self.sent_packets = 0
+        if assume_armed:
+            # A bench pre-arms its rovers. The bridge still re-arms them after
+            # a disarm or an ESTOP reset, because the chassis is then unarmed.
+            for key in manager.rovers:
+                self._armed[int(key[1:])] = True
 
     def _next_sequence(self, robot_id):
         value = self._sequences.get(robot_id, 0)
@@ -109,7 +112,7 @@ class RoverBridge:
                     manager.fault(key, "command out of range")
                     packets.append(self._emit(robot_id, STOP, session_id))
                     continue
-                if self.arm_rover and not self._armed.get(robot_id):
+                if not self._armed.get(robot_id):
                     packets.append(self._emit(robot_id, ARM, session_id))
                     self._armed[robot_id] = True
                 if command is None:

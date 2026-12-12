@@ -29,9 +29,16 @@
 - [x] Live supervised path over UDP: `python -m execution.service --hil`, with command authority enforced in the mock rovers.
 - [x] Camera pose source in the live loop: `--camera` and `--homography` publish poses through the pose tracker.
 - [x] The interactive demo runs through the execution manager and the bridge, with the same authority rules.
+- [x] The demo takes poses from the same camera or frame folder as the live stack; there is no fixed bench pose.
+- [x] The bridge re-arms a rover after a disarm or an ESTOP reset, so a later move works.
+- [x] Recorded-frame replay (`--frames <folder>`) for the camera path without a camera.
+- [x] Planner-to-execution join: a space-time A* route runs through the manager to a mock rover at the goal.
+- [x] Zone list in `config/arena_zones.json`, loaded with `--zones`, with a sign-off sheet.
+- [x] Optional bearer token on every execution API route.
+- [x] Mock rover and manager share one speed limit, so a legal command is not rejected as out of range.
 - [x] Perception latency harness on synthetic frames, 200 samples per case.
 
-Evidence: 320 tests pass on the section 4 branch. All of it is L2 or L3
+Evidence: 344 tests pass on the section 4 branch. All of it is L2 or L3
 simulation. The camera, ESP32 firmware, wiring, motors and physical safety
 tests are not done. Synthetic latency: median 1.34 ms (1 marker) and 1.73 ms
 (3 markers) on this laptop; this is not camera latency.

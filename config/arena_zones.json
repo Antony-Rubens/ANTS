@@ -1,0 +1,29 @@
+{
+  "map_version": "ants-arena-v1",
+  "status": "proposed",
+  "agreed_by": [],
+  "notes": "Proposed zone list for ants-arena-v1. Team A and Team B must agree these nodes, hold points and direction locks before an arena run. Change the file, then set status to agreed and add the names to agreed_by.",
+  "zones": [
+    {
+      "zone_id": "station-pickup",
+      "kind": "station",
+      "nodes": ["N-1-2"],
+      "direction": [],
+      "hold_node": "N-1-0"
+    },
+    {
+      "zone_id": "crossing-main",
+      "kind": "intersection",
+      "nodes": ["N-5-7", "N-5-9"],
+      "direction": [],
+      "hold_node": "N-5-6"
+    },
+    {
+      "zone_id": "corridor-west",
+      "kind": "corridor",
+      "nodes": ["N-5-3", "N-5-4"],
+      "direction": ["N-5-3", "N-5-9"],
+      "hold_node": "N-5-3"
+    }
+  ]
+}

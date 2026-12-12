@@ -47,6 +47,7 @@ median, p95 and p99. Run: `python -m perception.benchmark --frames 200
 | Case | Median | p95 | p99 | Max position error |
 | --- | --- | --- | --- | --- |
 | 1 marker | 1.341 ms | 1.589 ms | 1.858 ms | 1.7 mm |
+| 2 markers | 1.416 ms | 1.712 ms | 1.949 ms | 1.8 mm |
 | 3 markers | 1.734 ms | 2.408 ms | 2.474 ms | 1.8 mm |
 
 The synthetic marker was 20 px wide, which is 3.3 px per module. The plan asks
@@ -93,16 +94,18 @@ the real lens, the real marker sheet or the real latency.
   gives a new boot ID, zero velocity and UNARMED, and never resumes motion.
 - `backend/app/demo_runner.py` drives the demo through the same execution
   manager and bridge, so one set of rules covers the demo and the supervised
-  stack. Two demo concessions are written down in the file. The bench arms the
-  rovers once at start, because an operator jogs them without a planner. Poses
-  come from a bench pose at the arena origin until `set_pose` replaces it from
-  a calibration run.
+  stack. It takes poses from the same camera or frame folder as the live stack
+  (`--camera` or `--frames` with `--homography`), and it refuses to move without
+  a pose source. The one demo concession is that the bench arms the rovers once
+  at start, because an operator jogs them without a planner. `set_pose` is for
+  a quick single-pose check only.
 
 - `execution/bridge.py` joins the packet path to the manager. Telemetry sets
 the boot identity, a new identity forces DISARMED and a new pose, arm and plan.
 Each tick the bridge sends ARM once when a rover starts running, one VEL packet
 while it runs, a STOP when it must hold, DISARM when it is disarmed and a
-latched ESTOP when the operator latches one.
+latched ESTOP when the operator latches one. After a DISARM or an ESTOP reset
+the chassis is unarmed again, so the bridge arms it before the next VEL.
 - `execution/live.py` runs that bridge over a real UDP socket against the three
 mock rovers. `python -m execution.service --hil` starts it, and `--serve` adds
 the API. The mock rovers check every command with `CommandAuthority` on the
@@ -116,7 +119,21 @@ lease cannot move a rover. A rover whose lease runs out stops by itself.
   camera and publishes the poses, so the pose does not come from the API.
   Enable it with `python -m execution.service --hil --camera 0 --homography
   config/arena_homography.json`. The file holds `image_points`, `world_points`
-  and `markers` (marker ID to robot ID).
+  and `markers` (marker ID to robot ID). The same record works for recorded
+  frames and for a real camera.
+- `perception/frame_replay.py` reads recorded frames from a folder in name order
+  and loops, so the camera path runs without a camera. Use `--frames <folder>`
+  with the same calibration record. One frame is read per tick.
+- `execution/planner.py` runs the Team B space-time A* for one task and returns
+  an execution plan dict with world waypoints and planned ticks. The end-to-end
+test takes that plan through the manager and the live loop to a mock rover at
+  the goal node, so planning and execution now share one clock and one plan.
+- `execution/zone_config.py` loads and saves the zone list as JSON, with
+  map version, status, who agreed and notes. The proposed list is
+  `config/arena_zones.json`. `--zones` selects another file at run time.
+- `execution/service.py` has an optional bearer token (`--token` or
+  `ANTS_API_TOKEN`) on every route. Without a token the API stays open for
+  local use.
 - `protocol/vectors.py` freezes the public vectors C1-C4, T1 and X1 as hex. Any
 change to the field order, byte order, magic, version, command or state breaks
 the test on purpose. Python passes all six. The same vectors are still to be
@@ -139,6 +156,10 @@ this is L2 (simulation) or L3 (mock rovers over the real packet path), never L4.
 - The plan-to-command link is tested with synthetic plans and synthetic frames.
   It has not run with a live planner and the real camera on the same clock, and
   the real homography record still needs the mount and the calibration run.
-- The zone list is a demo list on `ants-arena-v1`; Team B and Team A must agree
-  the real zones, holding points and direction locks.
+- The zone list is a proposed list on `ants-arena-v1`; Team B and Team A must
+  agree the real zones, holding points and direction locks. The review and
+  sign-off steps are in `docs/SIGNOFF_CHECKLIST.md`.
+- The packet layout stays proposed until the same review sheet is signed and
+  the ESP32 passes the vectors. `docs/SIGNOFF_CHECKLIST.md` lists the open
+  questions (lease, watchdog, state numbers, robot IDs).
 - The API has no authentication; keep it on the local network.

@@ -134,8 +134,12 @@ def test_bad_replay_records_are_rejected(tmp_path):
 
 def test_demo_runner_creates_three_rovers_and_accepts_its_own_ids():
     from backend.app.demo_runner import DemoRunner
+    from perception.pose_feeder import StaticPoseFeeder
 
-    runner = DemoRunner(port=0, robot_ids=(1, 2, 3))
+    def make_demo(**kwargs):
+        return DemoRunner(pose_feeder=StaticPoseFeeder(), **kwargs)
+
+    runner = make_demo(port=0, robot_ids=(1, 2, 3))
     assert runner.manager.get_rover_count() == 3
     with pytest.raises(ValueError):
-        DemoRunner(port=0, robot_ids=(1, 1))
+        make_demo(port=0, robot_ids=(1, 1))

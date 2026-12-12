@@ -6,9 +6,10 @@ control never waits for a dashboard refresh.
 
 import argparse
 import json
+import os
 import sys
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException, Request
 
 from execution.bridge import robot_key
 from execution.live import LiveSession
@@ -18,9 +19,20 @@ from execution.supervisor import PlanRejected
 from perception.poses import PoseMessage
 
 
-def create_app(manager):
-    app = FastAPI(title="ANTS execution manager", version="1.0")
+def create_app(manager, token=None):
+    def check_token(request: Request):
+        """Protect the API with a bearer token when one is set."""
+
+        if token is None:
+            return
+        header = request.headers.get("authorization", "")
+        if header != f"Bearer {token}":
+            raise HTTPException(status_code=401, detail="missing or wrong token")
+
+    app = FastAPI(title="ANTS execution manager", version="1.0",
+                  dependencies=[Depends(check_token)])
     app.state.manager = manager
+    app.state.token = token
 
     @app.get("/api/status")
     def status():
@@ -121,9 +133,17 @@ def main(argv=None):
                         help="with --hil, seconds between ticks")
     parser.add_argument("--camera", type=int, default=None,
                         help="with --hil, camera index for the pose source")
+    parser.add_argument("--frames", default=None,
+                        help="with --hil, folder of recorded frames to replay")
     parser.add_argument("--homography", default=None,
                         help="calibration JSON: image_points, world_points, markers")
+    parser.add_argument("--zones", default=None,
+                        help="with --hil, zone file (config/arena_zones.json)")
+    parser.add_argument("--token", default=None,
+                        help="bearer token for the API (default ANTS_API_TOKEN)")
     args = parser.parse_args(argv)
+    if args.token is None:
+        args.token = os.environ.get("ANTS_API_TOKEN") or None
 
     if args.hil:
         return _run_hil(args)
@@ -131,7 +151,8 @@ def main(argv=None):
     if args.serve:
         import uvicorn
 
-        uvicorn.run(create_app(demo_manager()), host="127.0.0.1", port=args.port)
+        uvicorn.run(create_app(demo_manager(), token=args.token),
+                    host="127.0.0.1", port=args.port)
         return 0
 
     print(json.dumps(demo_manager().status(), indent=2))
@@ -141,19 +162,35 @@ def main(argv=None):
 def _run_hil(args):
     """Run the supervised stack: three mock rovers, the bridge and the API."""
 
-    pose_source = None
-    if args.camera is not None:
+    camera_source = None
+    if args.camera is not None and args.frames is not None:
+        print("choose --camera or --frames, not both", file=sys.stderr)
+        return 2
+    if args.camera is not None or args.frames is not None:
         if not args.homography:
-            print("--camera needs --homography with a calibration record",
-                  file=sys.stderr)
+            print("--camera and --frames need --homography with a calibration "
+                  "record", file=sys.stderr)
             return 2
         from perception.camera_source import CameraPoseSource, load_calibration
 
-        pose_source = (load_calibration(args.homography), CameraPoseSource)
-    live = LiveSession(tick_s=args.tick, camera=args.camera)
-    if pose_source is not None:
-        config, factory = pose_source
-        live.pose_source = factory.from_config(live.manager, config)
+        camera_source = (CameraPoseSource, load_calibration(args.homography))
+    manager = None
+    if args.zones:
+        from execution.manager import ExecutionManager
+        from execution.zone_config import ZoneConfigError, load_zones
+
+        try:
+            zones, _meta = load_zones(args.zones)
+        except ZoneConfigError as exc:
+            print(f"bad zone file: {exc}", file=sys.stderr)
+            return 2
+        manager = ExecutionManager(
+            robot_ids=("r1", "r2", "r3"), zones=zones)
+    live = LiveSession(tick_s=args.tick, camera=args.camera,
+                       frames=args.frames, manager=manager)
+    if camera_source is not None:
+        factory, config = camera_source
+        live.set_pose_source(factory.from_config(live.manager, config))
     live.start()
     try:
         if args.seconds:
@@ -166,8 +203,8 @@ def _run_hil(args):
         import uvicorn
 
         live.start_thread()
-        uvicorn.run(create_app(live.manager), host="127.0.0.1",
-                    port=args.port)
+        uvicorn.run(create_app(live.manager, token=args.token),
+                    host="127.0.0.1", port=args.port)
         return 0
     finally:
         live.stop()
