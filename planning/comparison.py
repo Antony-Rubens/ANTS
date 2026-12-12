@@ -424,6 +424,7 @@ def to_markdown(comparison):
             "- Solve time is measured on the machine that ran the comparison, so treat absolute values as relative.",
             "- Makespan seconds are an estimate: ticks x 100 ms, not a measured rover runtime.",
             "- `independent_a_star` is a baseline. It never resolves a conflict, so its success rate only shows how often uncoordinated routes happen to be conflict-free.",
+            "- `independent_a_star` also reports the shortest makespan, because it never waits for another rover. That schedule is not achievable on the floor.",
             "- The grid graph uses one node per cell, so the same task covers more nodes and more search work than on the topometric graph. That difference is part of the comparison, not a defect.",
             "- S2 has no passing bay and is expected to be infeasible. A NO_PATH result there is the correct answer, not a planner failure.",
             "- Corridor conflicts are reported for the reservation layer; CBS resolves only vertex and edge conflicts.",
