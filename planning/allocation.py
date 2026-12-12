@@ -64,6 +64,7 @@ MAX_PRIORITY_LEVEL = 3
 MAX_MOVES_PER_TASK = 2
 REASON_FAULT = "owner faulted"
 REASON_MOVE_LIMIT = "re-allocation limit reached"
+REASON_COMPLETION = "assigned when a task completed"
 
 
 @dataclass(frozen=True)
@@ -476,6 +477,130 @@ def reallocation_moves(
     if unassigned:
         reason = allocation.reason or "some tasks found no safe free rover"
     return ReallocationResult(moves=moves, unassigned_tasks=unassigned, reason=reason)
+
+
+@dataclass
+class CompletionResult:
+    kept: dict = field(default_factory=dict)
+    moves: list = field(default_factory=list)
+    unassigned_tasks: list = field(default_factory=list)
+    idle_robots: list = field(default_factory=list)
+    reason: str = ""
+
+    @property
+    def complete(self):
+        return not self.unassigned_tasks
+
+    @property
+    def churn(self):
+        """Moves that take a task away from a rover that still holds it."""
+
+        return [move for move in self.moves if move.from_robot]
+
+    def as_dict(self):
+        return {
+            "complete": self.complete,
+            "kept": dict(self.kept),
+            "moves": [move.as_dict() for move in self.moves],
+            "unassigned_tasks": list(self.unassigned_tasks),
+            "idle_robots": list(self.idle_robots),
+            "reason": self.reason,
+        }
+
+
+def recompute_on_completion(
+    arena,
+    task_owners,
+    rover_start_nodes,
+    remaining_tasks,
+    battery_percent=None,
+):
+    """Recompute the allocation after one or more tasks complete.
+
+    An owner keeps its unfinished task. Only rovers that own no remaining task
+    get new work. So a completion never moves a task between busy rovers. That
+    is the no-churn rule for the re-allocation input A-5.2-3.
+
+    ``task_owners`` is the owner map before completion. A task that is no
+    longer in ``remaining_tasks`` is treated as done.
+    """
+
+    if arena is None:
+        return CompletionResult(
+            unassigned_tasks=[t.task_id for t in remaining_tasks],
+            reason="missing map",
+        )
+
+    owners = dict(task_owners)
+    batteries = battery_percent or {}
+    kept = {}
+    pending = []
+    for task in remaining_tasks:
+        owner = owners.get(task.task_id, "")
+        if owner and owner in rover_start_nodes:
+            cost = task_cost(
+                arena,
+                rover_start_nodes[owner],
+                task,
+                battery_percent=batteries.get(owner),
+            )
+            if cost < INFEASIBLE_COST:
+                kept[task.task_id] = owner
+                continue
+        pending.append(task)
+
+    busy = set(kept.values())
+    free = {
+        robot: node
+        for robot, node in rover_start_nodes.items()
+        if robot not in busy
+    }
+
+    if not pending:
+        return CompletionResult(
+            kept=kept,
+            idle_robots=sorted(free),
+            reason="no tasks to assign",
+        )
+    if not free:
+        return CompletionResult(
+            kept=kept,
+            unassigned_tasks=[task.task_id for task in pending],
+            reason="no free rover for the remaining tasks",
+        )
+
+    allocation = allocate(
+        arena,
+        free,
+        pending,
+        battery_percent={
+            robot: batteries[robot] for robot in free if robot in batteries
+        },
+    )
+    moves = [
+        ReallocationMove(
+            task_id=assignment.task_id,
+            from_robot="",
+            to_robot=assignment.robot_id,
+            cost_ticks=assignment.cost_ticks,
+            reason=REASON_COMPLETION,
+        )
+        for assignment in allocation.assignments
+    ]
+    moved = {move.task_id for move in moves}
+    unassigned = sorted(
+        {task.task_id for task in pending if task.task_id not in moved}
+    )
+    reason = ""
+    if unassigned:
+        reason = allocation.reason or "some tasks found no free rover"
+    return CompletionResult(
+        kept=kept,
+        moves=moves,
+        unassigned_tasks=unassigned,
+        idle_robots=sorted(robot for robot in free if robot not in {m.to_robot for m in moves}),
+        reason=reason,
+    )
 
 
 def brute_force_optimal_cost(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,

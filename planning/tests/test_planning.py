@@ -15,6 +15,7 @@ from planning.conflicts import (
     VERTEX,
     count_by_kind,
     detect_conflicts,
+    first_cbs_conflict,
 )
 from planning.maps import build_topometric_map
 from planning.plans import INVALID_INPUT, NO_PATH, SUCCESS, TIMEOUT, Plan
@@ -196,6 +197,57 @@ def test_s8_with_ten_rovers_promotes_the_blocked_rover(arena):
     assert result.fallback_used is True
     assert len(result.plans) == 10
 
+    paths = {
+        robot: tuple((w.node_id, w.planned_tick) for w in plan.waypoints)
+        for robot, plan in result.plans.items()
+    }
+    counts = count_by_kind(detect_conflicts(arena, paths))
+    assert counts[VERTEX] == 0
+    assert counts[EDGE] == 0
+
+
+def test_two_constraints_replan_only_the_affected_rover(arena):
+    """One conflict gives two constraints; each branch replans one rover."""
+
+    starts = {"r1": ("N-1-9", "N-5-9"), "r2": ("N-9-9", "N-5-9")}
+    root = {
+        robot: space_time_a_star(arena, start, goal).path
+        for robot, (start, goal) in starts.items()
+    }
+    conflict = first_cbs_conflict(detect_conflicts(arena, root))
+    assert conflict is not None
+    assert conflict.kind == VERTEX
+    assert set(conflict.robots) == {"r1", "r2"}
+
+    node_id, tick = conflict.node_ids[0], conflict.tick
+    assert node_id == "N-5-9"
+
+    # Constraint one and constraint two: the same blocked node and tick, one
+    # set for each rover, exactly as CBS adds them.
+    replanned = space_time_a_star(
+        arena, *starts["r1"], vertex_constraints={(node_id, tick)}
+    )
+    assert replanned.status == SUCCESS
+    assert (node_id, tick) not in replanned.path
+    assert replanned.path != root["r1"]
+
+    # Only r1 is replanned. The r2 route object is the root route, unchanged.
+    mixed = {"r1": replanned.path, "r2": root["r2"]}
+    assert mixed["r2"] == root["r2"]
+    assert mixed["r2"] is root["r2"]
+    assert count_by_kind(detect_conflicts(arena, mixed))[VERTEX] == 0
+
+    # The full CBS run resolves the same conflict with both branches.
+    result = plan_multi_robot(
+        arena,
+        {
+            robot: {"start": start, "goal": goal}
+            for robot, (start, goal) in starts.items()
+        },
+        horizon=400,
+    )
+    assert result.status == SUCCESS
+    assert result.executable
     paths = {
         robot: tuple((w.node_id, w.planned_tick) for w in plan.waypoints)
         for robot, plan in result.plans.items()
