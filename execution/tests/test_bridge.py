@@ -1,0 +1,134 @@
+"""Bridge tests: telemetry in, chassis commands out (section 4.4)."""
+
+import pytest
+
+from execution.bridge import RoverBridge, robot_key
+from execution.manager import ExecutionManager
+from perception.poses import INVALID, VALID, PoseMessage
+from protocol.packet import STOP, TEL_PACKET, VEL, Packet
+
+
+def pose(robot_id="r1", x=1.0, y=1.0, validity=VALID):
+    return PoseMessage(robot_id=robot_id, x_m=x, y_m=y, theta_rad=0.0,
+                       t_host_acq=0.0, frame_seq=1, validity=validity)
+
+
+def plan(robot_id="r1"):
+    return {
+        "plan_id": "plan-abc",
+        "map_version": "ants-arena-v1",
+        "robot_id": robot_id,
+        "task_id": "T1",
+        "status": "SUCCESS",
+        "waypoints": [
+            {"x_m": 1.2, "y_m": 1.0, "node_id": "N-1-2", "planned_tick": 0},
+            {"x_m": 2.0, "y_m": 1.0, "node_id": "N-5-2", "planned_tick": 40},
+        ],
+        "metadata": {},
+    }
+
+
+def running_manager():
+    manager = ExecutionManager(robot_ids=("r1",))
+    manager.update_pose(pose(), now=0.0)
+    manager.assign_plan(plan(), now=0.0)
+    manager.arm("r1", now=0.0)
+    return manager
+
+
+def test_robot_key_maps_protocol_id_to_manager_key():
+    assert robot_key(1) == "r1"
+    assert robot_key(12) == "r12"
+
+
+def test_running_rover_sends_a_velocity_packet_with_the_lease():
+    bridge = RoverBridge(running_manager())
+    packets = bridge.command_packets(now=0.0)
+    assert len(packets) == 1
+    packet = packets[0]
+    assert packet.command == VEL
+    assert packet.robot_id == 1
+    assert packet.lease_ms == 150
+    assert packet.velocity_mm_s > 0
+    assert packet.angular_velocity_mrad_s == 0
+
+
+def test_sequence_numbers_increase_for_each_rover():
+    bridge = RoverBridge(running_manager())
+    first = bridge.command_packets(now=0.0)[0]
+    second = bridge.command_packets(now=0.01)[0]
+    assert second.sequence == first.sequence + 1
+
+
+def test_invalid_pose_sends_stop_and_holds_the_rover():
+    manager = running_manager()
+    manager.update_pose(pose(validity=INVALID), now=0.1)
+    bridge = RoverBridge(manager)
+    packets = bridge.command_packets(now=0.1)
+    assert packets == []
+    assert manager.rovers["r1"].state == "HOLDING"
+
+
+def test_no_packet_for_a_disarmed_rover():
+    manager = ExecutionManager(robot_ids=("r1",))
+    bridge = RoverBridge(manager)
+    assert bridge.command_packets(now=0.0) == []
+
+
+def test_new_boot_identity_forces_disarmed_and_drops_the_plan():
+    manager = running_manager()
+    bridge = RoverBridge(manager)
+    telemetry = Packet(robot_id=1, packet_type=TEL_PACKET, session_id=1)
+    assert bridge.on_telemetry(telemetry) is True
+    assert bridge.command_packets(now=0.0)[0].command == VEL
+
+    rebooted = Packet(robot_id=1, packet_type=TEL_PACKET, session_id=2)
+    assert bridge.on_telemetry(rebooted) is True
+    supervisor = manager.rovers["r1"]
+    assert supervisor.state == "DISARMED"
+    assert supervisor.plan is None
+    assert bridge.command_packets(now=0.1) == []
+
+
+def test_telemetry_from_an_older_boot_is_ignored():
+    manager = running_manager()
+    bridge = RoverBridge(manager)
+    bridge.on_telemetry(Packet(robot_id=1, packet_type=TEL_PACKET,
+                               session_id=5))
+    old = Packet(robot_id=1, packet_type=TEL_PACKET, session_id=3)
+    assert bridge.on_telemetry(old) is False
+    assert manager.rovers["r1"].session_id == 5
+
+
+def test_unknown_robot_id_is_ignored():
+    bridge = RoverBridge(ExecutionManager(robot_ids=("r1",)))
+    assert bridge.on_telemetry(Packet(robot_id=9, packet_type=TEL_PACKET,
+                                      session_id=1)) is False
+
+
+def test_a_fault_sends_stop_and_clearing_it_needs_a_new_arm():
+    manager = running_manager()
+    bridge = RoverBridge(manager)
+    manager.fault("r1", "wheel stall")
+    assert bridge.command_packets(now=0.0) == []
+    manager.clear_fault("r1", now=0.1)
+    assert manager.rovers["r1"].state == "READY"
+    assert bridge.command_packets(now=0.1) == []
+    manager.arm("r1", now=0.2)
+    assert bridge.command_packets(now=0.2)[0].command == VEL
+
+
+def test_a_new_plan_supersedes_the_running_one():
+    manager = running_manager()
+    new_plan = plan()
+    new_plan["plan_id"] = "plan-def"
+    manager.assign_plan(new_plan, now=0.1)
+    supervisor = manager.rovers["r1"]
+    assert supervisor.plan["plan_id"] == "plan-def"
+    assert supervisor.state == "READY"
+    assert manager.status()["rovers"][0]["plan_id"] == "plan-def"
+
+
+def test_lease_must_be_positive():
+    with pytest.raises(ValueError):
+        RoverBridge(ExecutionManager(), lease_ms=0)

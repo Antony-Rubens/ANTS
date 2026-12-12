@@ -15,11 +15,16 @@ from hil.udp_runner import HILRunner
 class DemoRunner:
     REFRESH_INTERVAL = 0.2
 
-    def __init__(self, host="127.0.0.1", port=5005, clock=None):
+    def __init__(self, host="127.0.0.1", port=5005, clock=None,
+                 robot_ids=(1, 2, 3)):
         self.clock = clock or time.monotonic
+        ids = tuple(robot_ids)
+        if len(set(ids)) != len(ids):
+            raise ValueError("robot_ids must be unique")
+        self.robot_ids = ids
         self.manager = RoverManager()
-        self.manager.register_rover(1)
-        self.manager.register_rover(2)
+        for robot_id in ids:
+            self.manager.register_rover(robot_id)
         self.server = UDPServer(host=host, port=port,
                                 rover_manager=self.manager, clock=self.clock)
         self.hil = None
@@ -28,14 +33,14 @@ class DemoRunner:
         self._shutdown_lock = threading.Lock()
         self._stop_lock = threading.Lock()
         self._shutdown_started = False
-        self._sequences = {1: 0, 2: 0}
+        self._sequences = {robot_id: 0 for robot_id in ids}
         self._refresh = {}
-        self._refresh_workers = {1: [], 2: []}
+        self._refresh_workers = {robot_id: [] for robot_id in ids}
         self._worker_errors = []
-        self._send_locks = {1: threading.Lock(), 2: threading.Lock()}
+        self._send_locks = {robot_id: threading.Lock() for robot_id in ids}
         # Serialize the complete command lifecycle, including refresh-worker
         # replacement, against other movement requests and safety commands.
-        self._lifecycle_locks = {1: threading.Lock(), 2: threading.Lock()}
+        self._lifecycle_locks = {robot_id: threading.Lock() for robot_id in ids}
 
     def start(self):
         if self.running:
@@ -43,6 +48,7 @@ class DemoRunner:
         self.server.start()
         try:
             self.hil = HILRunner(
+                robot_ids=self.robot_ids,
                 backend_address=self.server.local_address,
             )
             self.hil.start()

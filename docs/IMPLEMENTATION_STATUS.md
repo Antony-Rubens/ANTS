@@ -12,6 +12,27 @@
 - [x] Keep the demo watchdog separate from `lease_ms`.
 - [x] Keep interactive output quiet during telemetry and shut down on quit or Ctrl+C.
 
+## Section 4 software (perception and execution)
+
+- [x] One world frame, homography from four point pairs, marker pose and marker-to-axle offset.
+- [x] ArUco `DICT_4X4_50` read-out with rejects for an unknown ID, a second marker and a bad size.
+- [x] Pose message with validity words, jump limit from speed and frame interval, and hysteresis.
+- [x] Latency report with median, p95 and p99 and a 200-sample warning.
+- [x] Command authority: boot identity, sequence freshness with rollover, velocity limits, 150 ms lease, 300 ms watchdog, latched ESTOP.
+- [x] Supervisory states DISARMED, IDLE, READY, RUNNING, HOLDING, FAULT and E_STOP_LATCHED with ESP32 mapping.
+- [x] Exclusive zone reservations with direction locks, clearance release and fault hold.
+- [x] Wait-for graph with cycle and prolonged-wait findings.
+- [x] FastAPI status/control endpoints and a CLI status snapshot.
+- [x] Three mock rovers in HIL, boot identities, reboot without motion and JSONL pose replay.
+- [x] Frozen Python vectors C1-C4, T1 and X1 for the candidate packet layout.
+- [x] Bridge from telemetry boot identity and supervisor commands to VEL/STOP packets.
+- [x] Perception latency harness on synthetic frames, 200 samples per case.
+
+Evidence: 304 tests pass on the section 4 branch. All of it is L2 or L3
+simulation. The camera, ESP32 firmware, wiring, motors and physical safety
+tests are not done. Synthetic latency: median 1.34 ms (1 marker) and 1.73 ms
+(3 markers) on this laptop; this is not camera latency.
+
 ## Limitations
 
 - These behaviors are implemented and exercised in Python tests. They do not establish ESP32 interoperability or physical safety.

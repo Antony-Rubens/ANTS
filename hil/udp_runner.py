@@ -58,11 +58,16 @@ class HILUDPNode:
                 self.rover.stop()
                 self.rover.state = "UNARMED"
 
+    def reboot(self, boot_id=None):
+        with self._lock:
+            return self.rover.reboot(boot_id)
+
     def telemetry(self):
         with self._lock:
             rover = self.rover
             packet = Packet(
                 robot_id=rover.robot_id, packet_type=TEL_PACKET,
+                session_id=rover.boot_id,
                 sequence=self._sequence,
                 velocity_mm_s=round(rover.linear_velocity * 1000),
                 angular_velocity_mrad_s=round(rover.angular_velocity * 1000),
@@ -76,7 +81,7 @@ class HILUDPNode:
 class HILRunner:
     """Owns one shared socket and independently scheduled mock rover nodes."""
 
-    def __init__(self, robot_ids=(1, 2), host="127.0.0.1",
+    def __init__(self, robot_ids=(1, 2, 3), host="127.0.0.1",
                  backend_address=None, telemetry_interval=0.1,
                  inactivity_timeout=1.0, clock=None):
         self.host = host
@@ -161,6 +166,14 @@ class HILRunner:
             if self.running:
                 self.worker_error = exc
                 self.running = False
+
+    def reboot(self, robot_id, boot_id=None):
+        """Reset one mock rover during a trial."""
+
+        node = self._nodes_by_id.get(robot_id)
+        if node is None:
+            raise KeyError(f"unknown robot {robot_id}")
+        return node.reboot(boot_id)
 
     def _send_telemetry(self, sock, node):
         if self.backend_address is None:
