@@ -11,7 +11,9 @@ from backend.app.operator_world import (
     POSE_DEGRADED,
     POSE_STALE,
     POSE_VALID,
+    TASK_ASSIGNED,
     TASK_COMPLETED,
+    TASK_IN_PROGRESS,
     OperatorWorld,
 )
 
@@ -132,6 +134,45 @@ def test_world_moves_a_rover_and_completes_a_task():
     assert task["state"] == TASK_COMPLETED
     assert world.rovers["r1"]["node_id"] == plan["waypoints"][-1]["node_id"]
     assert (world.rovers["r1"]["x_m"], world.rovers["r1"]["y_m"]) != before["r1"]
+
+
+def test_task_completion_reassigns_without_owner_churn():
+    """The completed task's rover takes the queued task; no owner changes."""
+
+    world = OperatorWorld()
+    # Fill the third rover, so no rover is idle when r1 finishes.
+    world.submit_task("N-1-2", "N-9-10")
+    world.replan()
+    owners = {
+        task["task_id"]: task["robot_id"]
+        for task in world.tasks
+        if task["state"] in (TASK_ASSIGNED, TASK_IN_PROGRESS)
+    }
+    assert set(owners.values()) == {"r1", "r2", "r3"}
+
+    plan = world._active_plan("r1")
+    for _ in range(400):
+        world.step()
+        if plan.get("completed"):
+            break
+    assert plan["completed"] is True
+
+    free_before = {
+        robot_id
+        for robot_id, rover in world.rovers.items()
+        if not rover["task_id"]
+    }
+    assert free_before
+
+    world.submit_task("N-9-4", "N-1-6")
+    new_task = world.tasks[-1]
+    world.step()
+
+    assert world._task(new_task["task_id"])["robot_id"] in free_before
+    for task_id, robot_id in owners.items():
+        if task_id == plan["task_id"]:
+            continue
+        assert world._task(task_id)["robot_id"] == robot_id
 
 
 def test_pose_validity_is_never_silently_current():
