@@ -29,9 +29,11 @@
 - [x] Live supervised path over UDP: `python -m execution.service --hil`, with command authority enforced in the mock rovers.
 - [x] Camera pose source in the live loop: `--camera` and `--homography` publish poses through the pose tracker.
 - [x] The interactive demo runs through the execution manager and the bridge, with the same authority rules.
+- [x] The bridge re-arms a rover after a disarm or an ESTOP reset, so a later move works.
+- [x] Recorded-frame replay (`--frames <folder>`) for the camera path without a camera.
 - [x] Perception latency harness on synthetic frames, 200 samples per case.
 
-Evidence: 320 tests pass on the section 4 branch. All of it is L2 or L3
+Evidence: 328 tests pass on the section 4 branch. All of it is L2 or L3
 simulation. The camera, ESP32 firmware, wiring, motors and physical safety
 tests are not done. Synthetic latency: median 1.34 ms (1 marker) and 1.73 ms
 (3 markers) on this laptop; this is not camera latency.

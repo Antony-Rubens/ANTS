@@ -102,7 +102,8 @@ the real lens, the real marker sheet or the real latency.
 the boot identity, a new identity forces DISARMED and a new pose, arm and plan.
 Each tick the bridge sends ARM once when a rover starts running, one VEL packet
 while it runs, a STOP when it must hold, DISARM when it is disarmed and a
-latched ESTOP when the operator latches one.
+latched ESTOP when the operator latches one. After a DISARM or an ESTOP reset
+the chassis is unarmed again, so the bridge arms it before the next VEL.
 - `execution/live.py` runs that bridge over a real UDP socket against the three
 mock rovers. `python -m execution.service --hil` starts it, and `--serve` adds
 the API. The mock rovers check every command with `CommandAuthority` on the
@@ -117,6 +118,9 @@ lease cannot move a rover. A rover whose lease runs out stops by itself.
   Enable it with `python -m execution.service --hil --camera 0 --homography
   config/arena_homography.json`. The file holds `image_points`, `world_points`
   and `markers` (marker ID to robot ID).
+- `perception/frame_replay.py` reads recorded frames from a folder in name order
+  and loops, so the camera path runs without a camera. Use `--frames <folder>`
+  with the same calibration record. One frame is read per tick.
 - `protocol/vectors.py` freezes the public vectors C1-C4, T1 and X1 as hex. Any
 change to the field order, byte order, magic, version, command or state breaks
 the test on purpose. Python passes all six. The same vectors are still to be
