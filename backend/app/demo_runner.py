@@ -74,6 +74,8 @@ class DemoRunner:
                 backend_address=self.server.local_address,
                 clock=self.clock,
                 enforce_authority=True,
+                max_speed_m_s=self.execution.max_speed_m_s,
+                max_yaw_rad_s=self.execution.max_yaw_rad_s,
             )
             self.hil.start()
             for node in self.hil.nodes:

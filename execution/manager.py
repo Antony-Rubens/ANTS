@@ -4,7 +4,12 @@ import threading
 import time
 
 from execution.reservations import KIND_CORRIDOR, KIND_INTERSECTION, KIND_STATION, Zone
-from execution.supervisor import PlanRejected, Supervisor
+from execution.supervisor import (
+    DEFAULT_MAX_SPEED_M_S,
+    DEFAULT_MAX_YAW_RAD_S,
+    PlanRejected,
+    Supervisor,
+)
 from execution.waits import WaitGraph
 from execution.reservations import ZoneReservations
 
@@ -24,17 +29,25 @@ class ExecutionManager:
 
     def __init__(self, robot_ids=("r1", "r2", "r3"),
                  map_version="ants-arena-v1",
-                 zones=DEMO_ZONES, release_frames=3, clock=None):
+                 zones=DEMO_ZONES, release_frames=3, clock=None,
+                 max_speed_m_s=None):
         self.clock = clock or time.monotonic
         self.lock = threading.RLock()
         ids = tuple(robot_ids)
         if len(set(ids)) != len(ids):
             raise ValueError("robot_ids must be unique")
-        self.rovers = {
-            robot_id: Supervisor(robot_id, map_version=map_version)
-            for robot_id in ids
-        }
+        self.rovers = {}
+        for robot_id in ids:
+            if max_speed_m_s is None:
+                supervisor = Supervisor(robot_id, map_version=map_version)
+            else:
+                supervisor = Supervisor(robot_id, map_version=map_version,
+                                        max_speed_m_s=max_speed_m_s)
+            self.rovers[robot_id] = supervisor
         self.map_version = map_version
+        self.max_speed_m_s = (DEFAULT_MAX_SPEED_M_S if max_speed_m_s is None
+                              else float(max_speed_m_s))
+        self.max_yaw_rad_s = DEFAULT_MAX_YAW_RAD_S
         self.reservations = ZoneReservations(
             zones, release_frames=release_frames, clock=self.clock
         )

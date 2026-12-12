@@ -104,6 +104,10 @@ class LiveSession:
                 backend_address=self.address,
                 clock=self.clock,
                 enforce_authority=True,
+                # The chassis must allow what the manager allows, or a legal
+                # command is rejected as out of range.
+                max_speed_m_s=self.manager.max_speed_m_s,
+                max_yaw_rad_s=self.manager.max_yaw_rad_s,
             )
             try:
                 self.hil.start()

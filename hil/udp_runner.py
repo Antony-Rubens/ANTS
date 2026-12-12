@@ -32,7 +32,8 @@ class HILUDPNode:
     """One logical mock rover, driven by its runner's shared UDP socket."""
 
     def __init__(self, robot_id, clock=None, inactivity_timeout=1.0,
-                 enforce_authority=False, lease_ms=150, watchdog_ms=300):
+                 enforce_authority=False, lease_ms=150, watchdog_ms=300,
+                 max_speed_m_s=None, max_yaw_rad_s=None):
         self.rover = MockRover(robot_id, clock=clock,
                                inactivity_timeout=inactivity_timeout)
         self._sequence = 0
@@ -41,11 +42,16 @@ class HILUDPNode:
         # The mock rover stands in for the ESP32, so it can judge commands with
         # the same authority rules: boot identity, sequence, lease and ESTOP.
         self.authority = None
+        self._authority_limits = {}
+        if max_speed_m_s is not None:
+            self._authority_limits["max_speed_m_s"] = float(max_speed_m_s)
+        if max_yaw_rad_s is not None:
+            self._authority_limits["max_yaw_rad_s"] = float(max_yaw_rad_s)
         if enforce_authority:
             self.authority = CommandAuthority(
                 robot_id, self.rover.boot_id, lease_ms=lease_ms,
                 watchdog_ms=watchdog_ms, clock=self._clock,
-                now=self._clock(),
+                now=self._clock(), **self._authority_limits,
             )
 
     def apply(self, packet):
@@ -91,6 +97,7 @@ class HILUDPNode:
                     lease_ms=round(self.authority.lease_s * 1000),
                     watchdog_ms=round(self.authority.watchdog_s * 1000),
                     clock=self._clock, now=self._clock(),
+                    **self._authority_limits,
                 )
             return boot_id
 
@@ -132,14 +139,17 @@ class HILRunner:
     def __init__(self, robot_ids=(1, 2, 3), host="127.0.0.1",
                  backend_address=None, telemetry_interval=0.1,
                  inactivity_timeout=1.0, clock=None,
-                 enforce_authority=False):
+                 enforce_authority=False, max_speed_m_s=None,
+                 max_yaw_rad_s=None):
         self.host = host
         self.backend_address = backend_address
         self.telemetry_interval = telemetry_interval
         self.clock = clock or time.monotonic
         self.nodes = [HILUDPNode(robot_id, clock=self.clock,
                                  inactivity_timeout=inactivity_timeout,
-                                 enforce_authority=enforce_authority)
+                                 enforce_authority=enforce_authority,
+                                 max_speed_m_s=max_speed_m_s,
+                                 max_yaw_rad_s=max_yaw_rad_s)
                       for robot_id in robot_ids]
         self._nodes_by_id = {node.rover.robot_id: node for node in self.nodes}
         if len(self._nodes_by_id) != len(self.nodes):
