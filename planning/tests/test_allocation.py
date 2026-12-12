@@ -8,6 +8,7 @@ from planning.allocation import (
     BATTERY_PENALTY_TICKS,
     REASON_MOVE_LIMIT,
     reallocation_moves,
+    recompute_on_completion,
     INFEASIBLE_COST,
     INVALID_INPUT,
     LOW_BATTERY_PERCENT,
@@ -278,6 +279,57 @@ def test_no_free_rover_reports_the_task(arena):
     assert result.moves == []
     assert result.unassigned_tasks == ["T1"]
     assert "no free rover" in result.reason
+
+
+def test_recompute_on_completion_keeps_busy_owners_without_churn(arena):
+    """A finished task frees its rover, but no busy owner loses its task."""
+
+    tasks = {
+        "T1": Task("T1", "N-1-2", "N-1-6"),
+        "T2": Task("T2", "N-1-2", "N-1-16"),
+        "T3": Task("T3", "N-5-9", "N-5-7"),
+        "T4": Task("T4", "N-9-4", "N-9-10"),
+    }
+    rovers = {"r1": "N-1-2", "r2": "N-9-4", "r3": "N-5-9"}
+    owners = {"T1": "r1", "T2": "r2", "T3": "r3"}
+
+    # A full Hungarian recompute would move T2 to r1, which waits next to it.
+    naive = allocate(
+        arena, rovers, [tasks["T2"], tasks["T3"], tasks["T4"]]
+    )
+    naive_owners = {a.task_id: a.robot_id for a in naive.assignments}
+    assert naive_owners["T2"] == "r1"
+
+    # T1 completes, so it is no longer in the remaining list.
+    result = recompute_on_completion(
+        arena,
+        task_owners=owners,
+        rover_start_nodes=rovers,
+        remaining_tasks=[tasks["T2"], tasks["T3"], tasks["T4"]],
+    )
+
+    assert result.complete
+    assert result.churn == []
+    assert result.kept == {"T2": "r2", "T3": "r3"}
+    assert [(m.task_id, m.from_robot, m.to_robot) for m in result.moves] == [
+        ("T4", "", "r1")
+    ]
+    assert result.moves[0].reason == "assigned when a task completed"
+    assert result.idle_robots == []
+
+
+def test_recompute_on_completion_leaves_a_free_rover_idle(arena):
+    task = Task("T1", "N-1-2", "N-5-7")
+    task_two = Task("T2", "N-9-4", "N-9-10")
+    result = recompute_on_completion(
+        arena,
+        task_owners={"T1": "r1", "T2": "r2"},
+        rover_start_nodes={"r1": "N-1-0", "r2": "N-9-4"},
+        remaining_tasks=[task_two],
+    )
+    assert result.kept == {"T2": "r2"}
+    assert result.moves == []
+    assert result.idle_robots == ["r1"]
 
 
 def test_free_rover_with_low_battery_cannot_take_a_long_task(arena):
