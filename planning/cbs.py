@@ -266,6 +266,55 @@ def _cbs(normalised, arena, node_limit, time_limit_s, horizon, parked):
     return _fallback(arena, normalised, horizon, parked, "cbs exhausted all branches", expansions, generated)
 
 
+def independent_planning(arena, agents, horizon=A_STAR_HORIZON_TICKS, parked=None):
+    """Plan every rover on its own, with no conflict avoidance.
+
+    This is the comparison baseline for section 5.4, not an executable
+    planner. A ``SUCCESS`` result here only means that every rover found a
+    route; the routes can still cross another rover. The caller must check
+    the reported conflicts before it treats the result as a safe plan.
+    """
+
+    normalised, error = _agent_starts(agents)
+    if normalised is None:
+        return CBSResult(INVALID_INPUT, reason=error)
+    if arena is None:
+        return CBSResult(INVALID_INPUT, reason="missing map")
+
+    parked = parked or {}
+    paths = {}
+    expansions = 0
+    for robot_id, (start, goal, _task) in sorted(normalised.items()):
+        try:
+            arena.node(start)
+            arena.node(goal)
+        except Exception as exc:  # MapError
+            return CBSResult(INVALID_INPUT, reason=f"{robot_id}: {exc}")
+        search = space_time_a_star(
+            arena,
+            start,
+            goal,
+            horizon=horizon,
+            static_blocked=set(parked.values()),
+        )
+        expansions += search.expansions
+        if search.status != SUCCESS:
+            return CBSResult(
+                NO_PATH if search.status == NO_PATH else search.status,
+                reason=f"{robot_id}: {search.reason or 'no independent route'}",
+                expansions=expansions,
+            )
+        paths[robot_id] = search.path
+
+    conflicts = detect_conflicts(arena, paths, parked)
+    return CBSResult(
+        SUCCESS,
+        _make_plans(arena, normalised, paths, "independent_a_star"),
+        expansions=expansions,
+        conflicts=conflicts,
+    )
+
+
 def _make_plans(arena, normalised, paths, planner, fallback=False):
     plans = {}
     for robot_id, path in paths.items():

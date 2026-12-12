@@ -60,6 +60,7 @@ STATION_CELLS = (
 INTERSECTION_ZONE_PREFIX = "zone-int"
 CORRIDOR_ZONE_PREFIX = "zone-cor"
 STATION_ZONE_PREFIX = "zone-station"
+GRID_ZONE_PREFIX = "zone-grid"
 
 
 class MapError(ValueError):
@@ -168,6 +169,64 @@ def build_grid_map():
     }
 
     return GridMap(map_version=MAP_VERSION, cells=cells, obstacles=obstacles)
+
+
+def build_grid_arena():
+    """Present the 75-cell grid as a graph the planners can search.
+
+    Every free cell is a node, every adjacent pair is a one-cell edge of
+    ``TICKS_PER_M`` ticks, and every edge has its own exclusive zone. The
+    planner code then runs unchanged on the grid and on the topometric graph,
+    which is what the section 5.4 planner comparison needs. The node ids are
+    the same ``N-x-y`` ids, so one scenario drives both maps.
+    """
+
+    cells = free_cells()
+    nodes = {}
+    for cell in sorted(cells):
+        node_id = node_id_for(cell)
+        nodes[node_id] = Node(
+            node_id=node_id,
+            x_m=cell[0] * CELL_PITCH_M,
+            y_m=cell[1] * CELL_PITCH_M,
+            kind="cell",
+        )
+
+    edges = []
+    adjacency = {node_id: [] for node_id in nodes}
+    seen = set()
+    for cell in sorted(cells):
+        for neighbour in _neighbours(cell, cells):
+            a = node_id_for(cell)
+            b = node_id_for(neighbour)
+            pair = frozenset((a, b))
+            if pair in seen:
+                continue
+            seen.add(pair)
+            zone_id = f"{GRID_ZONE_PREFIX}-{'-'.join(sorted((a, b)))}"
+            edges.append(
+                Edge(
+                    a=a,
+                    b=b,
+                    travel_ticks=TICKS_PER_M,
+                    zone_id=zone_id,
+                    cell_count=1,
+                )
+            )
+            adjacency[a].append((b, TICKS_PER_M, zone_id))
+            adjacency[b].append((a, TICKS_PER_M, zone_id))
+
+    for node_id in adjacency:
+        adjacency[node_id].sort()
+
+    arena = ArenaMap(
+        map_version=MAP_VERSION,
+        nodes=nodes,
+        edges=tuple(edges),
+        adjacency_table=adjacency,
+    )
+    _check_connected(arena)
+    return arena
 
 
 @dataclass
