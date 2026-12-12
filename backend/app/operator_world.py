@@ -18,7 +18,6 @@ import math
 import threading
 import time
 
-from planning.allocation import allocate
 from planning.cbs import plan_multi_robot
 from planning.maps import (
     CELL_PITCH_M,
@@ -138,8 +137,17 @@ class OperatorWorld:
             if not queued:
                 return self.planner_status
 
-            from planning.allocation import Task
+            from planning.allocation import Task, recompute_on_completion
 
+            # Every unfinished task is offered, not only the queued ones, so
+            # the no-churn rule runs on every replan. That rule keeps a task
+            # with its present owner and gives new work only to a free rover,
+            # such as a rover that just completed a task.
+            unfinished = [
+                t
+                for t in self.tasks
+                if t["state"] in (TASK_QUEUED, TASK_ASSIGNED, TASK_IN_PROGRESS)
+            ]
             free_rovers = {
                 robot_id: rover["node_id"]
                 for robot_id, rover in sorted(self.rovers.items())
@@ -154,50 +162,59 @@ class OperatorWorld:
                 return self.planner_status
 
             batteries = {
-                robot_id: self.rovers[robot_id]["battery"]
-                for robot_id in free_rovers
+                robot_id: rover["battery"]
+                for robot_id, rover in self.rovers.items()
             }
-            allocation = allocate(
+            owners = {
+                task["task_id"]: task["robot_id"]
+                for task in unfinished
+                if task["robot_id"] in self.rovers
+                and self.rovers[task["robot_id"]]["task_id"] == task["task_id"]
+            }
+            outcome = recompute_on_completion(
                 self.arena,
-                free_rovers,
-                [
+                task_owners=owners,
+                rover_start_nodes={
+                    robot_id: rover["node_id"]
+                    for robot_id, rover in self.rovers.items()
+                },
+                remaining_tasks=[
                     Task(
                         task_id=t["task_id"],
                         pickup_node=t["pickup_node"],
                         dropoff_node=t["dropoff_node"],
                         priority=t["priority"],
                     )
-                    for t in queued
+                    for t in unfinished
                 ],
                 battery_percent=batteries,
             )
 
-            by_id = {t["task_id"]: t for t in queued}
-            assignments = []
-            for assignment in allocation.assignments:
-                task = by_id[assignment.task_id]
-                rover = self.rovers[assignment.robot_id]
+            by_id = {t["task_id"]: t for t in unfinished}
+            assignments = list(outcome.moves)
+            for move in assignments:
+                task = by_id[move.task_id]
+                rover = self.rovers[move.to_robot]
                 task["state"] = TASK_ASSIGNED
-                task["robot_id"] = assignment.robot_id
-                task["reason"] = assignment.reason
+                task["robot_id"] = move.to_robot
+                task["reason"] = move.reason
                 rover["task_id"] = task["task_id"]
                 rover["state"] = "IDLE"
-                assignments.append(assignment)
                 self._event(
                     "TASK_ASSIGNED",
-                    f"{task['task_id']} -> {assignment.robot_id} ({assignment.cost_ticks} ticks)",
+                    f"{task['task_id']} -> {move.to_robot} ({move.cost_ticks} ticks)",
                 )
 
-            for task_id in allocation.unassigned_tasks:
+            for task_id in outcome.unassigned_tasks:
                 task = by_id[task_id]
                 task["state"] = TASK_FAILED
-                task["reason"] = allocation.reason or "no free rover"
+                task["reason"] = outcome.reason or "no free rover"
                 self._event("TASK_FAILED", f"{task_id}: {task['reason']}")
 
             if not assignments:
                 self.planner_status = {
-                    "status": allocation.status,
-                    "reason": allocation.reason,
+                    "status": "SUCCESS" if outcome.complete else "NO_ROUTE",
+                    "reason": outcome.reason,
                     "at_tick": self.tick,
                 }
                 return self.planner_status
@@ -206,10 +223,10 @@ class OperatorWorld:
             # visible end point. Pickup dwell and the two-leg split belong to
             # the execution manager, not to this viewer model.
             agents = {}
-            for assignment in assignments:
-                task = by_id[assignment.task_id]
-                agents[assignment.robot_id] = {
-                    "start": self.rovers[assignment.robot_id]["node_id"],
+            for move in assignments:
+                task = by_id[move.task_id]
+                agents[move.to_robot] = {
+                    "start": self.rovers[move.to_robot]["node_id"],
                     "goal": task["dropoff_node"],
                     "task_id": task["task_id"],
                 }
@@ -248,11 +265,11 @@ class OperatorWorld:
                 )
 
             if result.status != "SUCCESS":
-                for assignment in assignments:
-                    task = by_id[assignment.task_id]
+                for move in assignments:
+                    task = by_id[move.task_id]
                     task["state"] = TASK_FAILED
                     task["reason"] = result.reason or "planning failed"
-                    self.rovers[assignment.robot_id]["task_id"] = ""
+                    self.rovers[move.to_robot]["task_id"] = ""
 
             return self.planner_status
 
@@ -302,6 +319,11 @@ class OperatorWorld:
                 last_tick = plan["waypoints"][-1]["planned_tick"]
                 if self.tick >= last_tick:
                     self._finish_plan(robot_id, plan)
+
+            # A completion frees a rover. Recompute at once if work is waiting,
+            # so the completed task's rover can take the next task.
+            if any(task["state"] == TASK_QUEUED for task in self.tasks):
+                self.replan()
 
     def _finish_plan(self, robot_id, plan):
         rover = self.rovers[robot_id]
