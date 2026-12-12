@@ -27,8 +27,7 @@ class LiveSession:
 
     def __init__(self, robot_ids=(1, 2, 3), host="127.0.0.1", port=0,
                  manager=None, tick_s=DEFAULT_TICK_S, lease_ms=150,
-                 start_hil=True, clock=None, camera=None, pose_source=None,
-                 frames=None):
+                 start_hil=True, clock=None, camera=None, frames=None):
         self.clock = clock or time.monotonic
         self.robot_ids = tuple(robot_ids)
         if len(set(self.robot_ids)) != len(self.robot_ids):
@@ -53,10 +52,8 @@ class LiveSession:
         # The camera path: frames in, poses out through CameraPoseSource.
         self.camera_index = camera
         self.frames_folder = frames
-        self.pose_source = pose_source
-        self.pose_updates = 0
-        self.camera_errors = 0
-        self._capture = None
+        self.pose_source = None
+        self.feeder = None
 
     def start(self):
         if self.running:
@@ -75,24 +72,19 @@ class LiveSession:
             self.socket = None
             self.address = None
             raise RuntimeError("choose a camera or a frame folder, not both")
-        if self.camera_index is not None or self.frames_folder is not None:
-            if self.pose_source is None:
-                sock.close()
-                self.socket = None
-                self.address = None
-                raise RuntimeError(
-                    "a camera or a frame folder needs a pose source and a "
-                    "calibration"
-                )
+        if (self.camera_index is not None or self.frames_folder is not None) \
+                and self.pose_source is None:
+            sock.close()
+            self.socket = None
+            self.address = None
+            raise RuntimeError(
+                "a camera or a frame folder needs a pose source and a "
+                "calibration"
+            )
+        if self.feeder is not None and (self.camera_index is not None
+                                        or self.frames_folder is not None):
             try:
-                if self.frames_folder is not None:
-                    from perception.frame_replay import FrameReplay
-
-                    self._capture = FrameReplay(self.frames_folder)
-                else:
-                    from perception.camera_source import open_camera
-
-                    self._capture = open_camera(self.camera_index)
+                self.feeder.open()
             except Exception:
                 sock.close()
                 self.socket = None
@@ -119,6 +111,17 @@ class LiveSession:
         self.running = True
         self.last_error = None
 
+    def set_pose_source(self, pose_source):
+        """Attach the camera or frame pose source after construction."""
+
+        from perception.pose_feeder import PoseFeeder
+
+        self.pose_source = pose_source
+        self.feeder = PoseFeeder(self.manager, pose_source,
+                                 camera=self.camera_index,
+                                 frames=self.frames_folder)
+        return self.feeder
+
     def step(self, now=None):
         """Read pending telemetry, then send the commands for this tick."""
 
@@ -141,15 +144,9 @@ class LiveSession:
     def _grab_poses(self, now):
         """Read one frame and publish its poses to the manager."""
 
-        if self.pose_source is None or self._capture is None:
-            return
-        ok, frame = self._capture.read()
-        if not ok or frame is None:
-            self.camera_errors += 1
-            return
-        report = self.pose_source.publish(frame, now)
-        self.pose_updates += len(self.pose_source.known_robots)
-        return report
+        if self.feeder is None:
+            return None
+        return self.feeder.update(now)
 
     def _drain_telemetry(self):
         while True:
@@ -201,9 +198,8 @@ class LiveSession:
         thread, self.thread = self.thread, None
         if thread is not None and thread is not threading.current_thread():
             thread.join()
-        capture, self._capture = self._capture, None
-        if capture is not None:
-            capture.release()
+        if self.feeder is not None:
+            self.feeder.close()
         if self.hil is not None:
             hil, self.hil = self.hil, None
             hil.stop()
@@ -220,8 +216,8 @@ class LiveSession:
             "invalid_commands": self.hil.invalid_packets if self.hil else 0,
             "camera": self.camera_index,
             "frames": self.frames_folder,
-            "pose_updates": self.pose_updates,
-            "camera_errors": self.camera_errors,
+            "pose_updates": self.feeder.pose_updates if self.feeder else 0,
+            "camera_errors": self.feeder.camera_errors if self.feeder else 0,
             "rovers": [supervisor.status()
                        for _key, supervisor in sorted(self.manager.rovers.items())],
         }
