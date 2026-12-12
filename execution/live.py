@@ -27,7 +27,8 @@ class LiveSession:
 
     def __init__(self, robot_ids=(1, 2, 3), host="127.0.0.1", port=0,
                  manager=None, tick_s=DEFAULT_TICK_S, lease_ms=150,
-                 start_hil=True, clock=None, camera=None, pose_source=None):
+                 start_hil=True, clock=None, camera=None, pose_source=None,
+                 frames=None):
         self.clock = clock or time.monotonic
         self.robot_ids = tuple(robot_ids)
         if len(set(self.robot_ids)) != len(self.robot_ids):
@@ -51,6 +52,7 @@ class LiveSession:
         self.last_error = None
         # The camera path: frames in, poses out through CameraPoseSource.
         self.camera_index = camera
+        self.frames_folder = frames
         self.pose_source = pose_source
         self.pose_updates = 0
         self.camera_errors = 0
@@ -68,16 +70,29 @@ class LiveSession:
             raise
         self.socket = sock
         self.address = sock.getsockname()
-        if self.camera_index is not None:
+        if self.camera_index is not None and self.frames_folder is not None:
+            sock.close()
+            self.socket = None
+            self.address = None
+            raise RuntimeError("choose a camera or a frame folder, not both")
+        if self.camera_index is not None or self.frames_folder is not None:
             if self.pose_source is None:
                 sock.close()
                 self.socket = None
                 self.address = None
-                raise RuntimeError("a camera needs a pose source and a calibration")
+                raise RuntimeError(
+                    "a camera or a frame folder needs a pose source and a "
+                    "calibration"
+                )
             try:
-                from perception.camera_source import open_camera
+                if self.frames_folder is not None:
+                    from perception.frame_replay import FrameReplay
 
-                self._capture = open_camera(self.camera_index)
+                    self._capture = FrameReplay(self.frames_folder)
+                else:
+                    from perception.camera_source import open_camera
+
+                    self._capture = open_camera(self.camera_index)
             except Exception:
                 sock.close()
                 self.socket = None
@@ -200,6 +215,7 @@ class LiveSession:
             "invalid_telemetry": self.invalid_telemetry,
             "invalid_commands": self.hil.invalid_packets if self.hil else 0,
             "camera": self.camera_index,
+            "frames": self.frames_folder,
             "pose_updates": self.pose_updates,
             "camera_errors": self.camera_errors,
             "rovers": [supervisor.status()

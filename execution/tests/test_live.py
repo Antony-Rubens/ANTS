@@ -219,6 +219,35 @@ def test_a_camera_frame_sets_the_manager_pose_without_the_api():
         session.stop()
 
 
+def test_recorded_frames_feed_the_pose_source_without_a_camera(tmp_path):
+    import cv2
+
+    from perception import aruco
+    from perception.benchmark import synthetic_sequence
+    from perception.camera_source import CameraPoseSource
+
+    if not aruco.detector_available():
+        pytest.skip("OpenCV is not installed")
+    matrix, frames, _truth = synthetic_sequence(2, (7,))
+    for index, frame in enumerate(frames):
+        cv2.imwrite(str(tmp_path / f"frame_{index:03d}.png"), frame)
+
+    session = LiveSession(robot_ids=(1,), start_hil=False,
+                          frames=str(tmp_path))
+    session.pose_source = CameraPoseSource(session.manager, matrix, {7: 1})
+    session.start()
+    try:
+        first = session.step()
+        session.step()
+        assert session.pose_updates == 2
+        assert session.camera_errors == 0
+        assert session.status()["frames"] == str(tmp_path)
+        assert session.manager.rovers["r1"].pose.validity == "VALID"
+        assert first == [] or first is not None
+    finally:
+        session.stop()
+
+
 def test_served_app_assigns_a_plan_and_a_pose():
     from fastapi.testclient import TestClient
 

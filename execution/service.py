@@ -121,6 +121,8 @@ def main(argv=None):
                         help="with --hil, seconds between ticks")
     parser.add_argument("--camera", type=int, default=None,
                         help="with --hil, camera index for the pose source")
+    parser.add_argument("--frames", default=None,
+                        help="with --hil, folder of recorded frames to replay")
     parser.add_argument("--homography", default=None,
                         help="calibration JSON: image_points, world_points, markers")
     args = parser.parse_args(argv)
@@ -142,15 +144,19 @@ def _run_hil(args):
     """Run the supervised stack: three mock rovers, the bridge and the API."""
 
     pose_source = None
-    if args.camera is not None:
+    if args.camera is not None and args.frames is not None:
+        print("choose --camera or --frames, not both", file=sys.stderr)
+        return 2
+    if args.camera is not None or args.frames is not None:
         if not args.homography:
-            print("--camera needs --homography with a calibration record",
-                  file=sys.stderr)
+            print("--camera and --frames need --homography with a calibration "
+                  "record", file=sys.stderr)
             return 2
         from perception.camera_source import CameraPoseSource, load_calibration
 
         pose_source = (load_calibration(args.homography), CameraPoseSource)
-    live = LiveSession(tick_s=args.tick, camera=args.camera)
+    live = LiveSession(tick_s=args.tick, camera=args.camera,
+                       frames=args.frames)
     if pose_source is not None:
         config, factory = pose_source
         live.pose_source = factory.from_config(live.manager, config)
