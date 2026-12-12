@@ -93,10 +93,11 @@ the real lens, the real marker sheet or the real latency.
   gives a new boot ID, zero velocity and UNARMED, and never resumes motion.
 - `backend/app/demo_runner.py` drives the demo through the same execution
   manager and bridge, so one set of rules covers the demo and the supervised
-  stack. Two demo concessions are written down in the file. The bench arms the
-  rovers once at start, because an operator jogs them without a planner. Poses
-  come from a bench pose at the arena origin until `set_pose` replaces it from
-  a calibration run.
+  stack. It takes poses from the same camera or frame folder as the live stack
+  (`--camera` or `--frames` with `--homography`), and it refuses to move without
+  a pose source. The one demo concession is that the bench arms the rovers once
+  at start, because an operator jogs them without a planner. `set_pose` is for
+  a quick single-pose check only.
 
 - `execution/bridge.py` joins the packet path to the manager. Telemetry sets
 the boot identity, a new identity forces DISARMED and a new pose, arm and plan.

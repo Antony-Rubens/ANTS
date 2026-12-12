@@ -102,9 +102,10 @@ the packet layout need a joint sign-off; see `docs/SIGNOFF_CHECKLIST.md`.
 
 The interactive demo (`python -m backend.app.demo_runner`) uses the same
 manager and bridge. It arms the rovers once at start, because a bench operator
-jogs them without a planner, and it uses a bench pose until you set one with
-`pose <id> <x_m> <y_m> <theta_rad>`. After `disarm` or `reset`, the next `vel`
-arms the rover again.
+jogs them without a planner. After `disarm` or `reset`, the next `vel` arms the
+rover again. The demo needs a pose source: run it with `--camera 0 --homography
+FILE` or `--frames DIR --homography FILE`. Without one it prints how to add one
+and exits.
 
 The benchmark times marker detection on synthetic frames. It is a compute
 check, not a camera measurement. `protocol/vectors.py` holds the frozen Python
