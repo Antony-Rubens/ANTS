@@ -192,6 +192,13 @@ rover fault moves a task, a task moves at most twice, and a task that finds no
 safe free rover is reported. The dashboard does not yet call it on a live
 fault; that needs the execution manager link.
 
+Task completion uses a second rule,
+`planning/allocation.recompute_on_completion`. On each replan the dashboard
+offers every unfinished task, keeps each task with its present owner and gives
+new work only to a free rover. So the rover that finishes a task takes the
+waiting task, and no busy rover loses its task. `OperatorWorld.step` runs this
+recompute at once when a task completes while another task waits.
+
 ## 10. Dashboard log and access (section 5.5)
 
 - `/api/log.csv` saves the event feed, `/api/tasks.csv` saves the task table and
@@ -221,4 +228,5 @@ fault; that needs the execution manager link.
 - The dashboard is a viewer. It never sends wheel commands.
 - The dashboard has no live rover feed, no frontend automated tests and no
   deployment. The log is in memory; a restart clears it.
-- The re-allocation function is tested but not wired to a live fault.
+- The fault re-allocation function is tested but not wired to a live fault.
+  The completion recompute is wired in `OperatorWorld`.
