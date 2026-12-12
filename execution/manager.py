@@ -70,6 +70,15 @@ class ExecutionManager:
         with self.lock:
             return self._supervisor(robot_id).arm(now)
 
+    def jog(self, robot_id, linear_m_s, angular_m_s, now=None):
+        now = self.clock() if now is None else now
+        with self.lock:
+            return self._supervisor(robot_id).jog(linear_m_s, angular_m_s, now)
+
+    def disarm(self, robot_id):
+        with self.lock:
+            return self._supervisor(robot_id).disarm()
+
     def hold(self, robot_id, reason="operator hold"):
         with self.lock:
             return self._supervisor(robot_id).hold(reason)

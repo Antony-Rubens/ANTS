@@ -91,8 +91,12 @@ the real lens, the real marker sheet or the real latency.
 - `hil/udp_runner.py` now starts three mock rovers by default and accepts any
   unique robot ID list. Telemetry carries the boot identity. `MockRover.reboot`
   gives a new boot ID, zero velocity and UNARMED, and never resumes motion.
-- `backend/app/demo_runner.py` builds its command state from the same robot ID
-  list, so the demo runs three rovers over the real UDP path.
+- `backend/app/demo_runner.py` drives the demo through the same execution
+  manager and bridge, so one set of rules covers the demo and the supervised
+  stack. Two demo concessions are written down in the file. The bench arms the
+  rovers once at start, because an operator jogs them without a planner. Poses
+  come from a bench pose at the arena origin until `set_pose` replaces it from
+  a calibration run.
 
 - `execution/bridge.py` joins the packet path to the manager. Telemetry sets
 the boot identity, a new identity forces DISARMED and a new pose, arm and plan.
@@ -105,6 +109,14 @@ the API. The mock rovers check every command with `CommandAuthority` on the
 receiving side, so an unknown boot identity, a duplicate sequence or an expired
 lease cannot move a rover. A rover whose lease runs out stops by itself.
   Run: `python -m execution.service --hil --seconds 1`.
+- `perception/camera_source.py` turns one frame into manager poses: ArUco
+  detection, the pose tracker, then `update_pose` for every robot. A marker that
+  is not in the frame ages its pose instead of showing an old position. The
+  frame source is a camera or any object with `read()`. The live loop reads the
+  camera and publishes the poses, so the pose does not come from the API.
+  Enable it with `python -m execution.service --hil --camera 0 --homography
+  config/arena_homography.json`. The file holds `image_points`, `world_points`
+  and `markers` (marker ID to robot ID).
 - `protocol/vectors.py` freezes the public vectors C1-C4, T1 and X1 as hex. Any
 change to the field order, byte order, magic, version, command or state breaks
 the test on purpose. Python passes all six. The same vectors are still to be
@@ -114,17 +126,19 @@ Evidence: `execution/tests` and `backend/tests/test_section4_hil.py` cover the
 lease, sequence rollover, boot change, ESTOP latch, plan validation, hold on a
 stale pose, route replacement, fault and recovery, zone contention, direction
 lock, clearance release, wait cycles, the endpoints, the CLI, telemetry to
-chassis-command bridging, three mock rovers, pose replay, and one live session
-that moves, holds, stops and reboots a mock rover over UDP. All of this is L2
-(simulation) or L3 (mock rovers over the real packet path), never L4.
+chassis-command bridging, three mock rovers, pose replay, camera frames that
+become manager poses, a live session that moves, holds, stops and reboots a
+mock rover over UDP, and the demo runner on the same manager and bridge. All of
+this is L2 (simulation) or L3 (mock rovers over the real packet path), never L4.
 
 ## Still open in section 4.4
 
 - The UDP packet layout, the lease and the watchdog stay provisional until the
   Python and ESP32 test vectors agree. The Python half of C1-C4, T1 and X1 now
   passes; the ESP32 half needs the boards and the firmware.
-- The plan-to-command link is tested with synthetic plans. It has not run with
-  a live planner and a live camera on the same clock.
+- The plan-to-command link is tested with synthetic plans and synthetic frames.
+  It has not run with a live planner and the real camera on the same clock, and
+  the real homography record still needs the mount and the calibration run.
 - The zone list is a demo list on `ants-arena-v1`; Team B and Team A must agree
   the real zones, holding points and direction locks.
 - The API has no authentication; keep it on the local network.

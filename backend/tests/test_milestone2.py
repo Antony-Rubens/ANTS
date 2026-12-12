@@ -121,7 +121,6 @@ def test_stop_cancels_refresh_and_prevents_stale_velocity():
 
 @pytest.mark.parametrize("action,command", [
     ("stop_rover", STOP), ("disarm", 4), ("estop", ESTOP),
-    ("reset_estop", ESTOP_RESET),
 ])
 def test_blocked_refresh_finishes_before_safety_command(action, command):
     runner = DemoRunner()
@@ -160,9 +159,24 @@ def test_blocked_refresh_finishes_before_safety_command(action, command):
     assert VEL not in sent[sent.index(command) + 1:]
 
 
+def test_reset_estop_after_a_latch_sends_the_reset_packet():
+    runner = DemoRunner()
+    sent = []
+
+    class FakeServer:
+        running = True
+        def send_to_rover(self, packet):
+            sent.append(packet.command)
+            return 28
+
+    runner.server = FakeServer()
+    runner.estop(1)
+    runner.reset_estop(1)
+    assert sent == [ESTOP, ESTOP_RESET]
+
+
 @pytest.mark.parametrize("action,command", [
     ("stop_rover", STOP), ("disarm", 4), ("estop", ESTOP),
-    ("reset_estop", ESTOP_RESET),
 ])
 def test_safety_command_racing_initial_velocity_invalidates_lifecycle(
         action, command):
@@ -281,7 +295,8 @@ def test_repeated_move_replaces_previous_refresh_lifecycle():
     assert not old_thread.is_alive()
     assert new_event is not old_event
     assert new_thread.is_alive()
-    assert sent == [(VEL, 200), (VEL, 400)]
+    # The manager clamps the requested 0.4 m/s to its 0.25 m/s limit.
+    assert sent == [(VEL, 200), (VEL, 250)]
     runner.stop_rover(1)
 
 
@@ -856,8 +871,10 @@ def test_two_rover_demo_command_isolation():
             assert __import__("time").monotonic() < deadline
             threading.Event().wait(0.005)
         assert runner.hil.nodes[0].rover.linear_velocity == 0.25
-        assert runner.hil.nodes[1].rover.state == "UNARMED"
+        # The bench arms all rovers at start, so rover 2 stays IDLE but still.
+        assert runner.hil.nodes[1].rover.state == "IDLE"
+        assert runner.hil.nodes[1].rover.linear_velocity == 0.0
         runner.stop_rover(1)
-        assert runner.hil.nodes[1].rover.state == "UNARMED"
+        assert runner.hil.nodes[1].rover.linear_velocity == 0.0
     finally:
         runner.stop()

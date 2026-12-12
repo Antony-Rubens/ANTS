@@ -22,10 +22,11 @@ from protocol.packet import (
 class UDPServer:
 
     def __init__(self, host="127.0.0.1", port=5005, rover_manager=None,
-                 endpoint_ttl=3.0, clock=None):
+                 endpoint_ttl=3.0, clock=None, telemetry_hook=None):
         self.host = host
         self.port = port
         self.rover_manager = rover_manager
+        self.telemetry_hook = telemetry_hook
         self.endpoint_ttl = endpoint_ttl
         self._clock = clock or time.monotonic
         self._endpoints = {}
@@ -123,6 +124,9 @@ class UDPServer:
 
                 with self._endpoint_lock:
                     self._endpoints[packet.robot_id] = (address, self._clock())
+
+                if self.telemetry_hook is not None:
+                    self.telemetry_hook(packet)
 
                 with self._counter_lock:
                     self.received_packets += 1

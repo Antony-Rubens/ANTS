@@ -175,15 +175,48 @@ def test_live_session_status_reports_the_packet_counts(live):
     assert status["rovers"][0]["robot_id"] == "r1"
 
 
-def test_demo_runner_is_not_forced_through_authority():
+def test_demo_runner_uses_the_same_authority_on_the_hil_path():
     from backend.app.demo_runner import DemoRunner
 
     runner = DemoRunner(port=0, robot_ids=(1,))
     runner.start()
     try:
-        assert runner.hil.nodes[0].authority is None
+        node = runner.hil.nodes[0]
+        assert node.authority is not None
+        assert node.rover.state == "IDLE"  # pre-armed by the bench
+        assert runner.execution.rovers["r1"].pose is not None
     finally:
         runner.stop()
+
+
+def test_a_camera_frame_sets_the_manager_pose_without_the_api():
+    from perception import aruco
+    from perception.benchmark import synthetic_sequence
+    from perception.camera_source import CameraPoseSource
+
+    if not aruco.detector_available():
+        pytest.skip("OpenCV is not installed")
+    matrix, frames, _truth = synthetic_sequence(1, (7,))
+
+    class FakeCapture:
+        def read(self):
+            return True, frames[0]
+
+        def release(self):
+            pass
+
+    session = LiveSession(robot_ids=(1,), start_hil=False)
+    session.start()
+    try:
+        session.pose_source = CameraPoseSource(session.manager, matrix, {7: 1})
+        session._capture = FakeCapture()
+        session.step()
+        pose = session.manager.rovers["r1"].pose
+        assert pose is not None and pose.validity == "VALID"
+        assert session.pose_updates == 1
+        assert session.status()["pose_updates"] == 1
+    finally:
+        session.stop()
 
 
 def test_served_app_assigns_a_plan_and_a_pose():
