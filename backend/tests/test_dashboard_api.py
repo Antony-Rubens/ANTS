@@ -1,7 +1,10 @@
 """Digital Twin dashboard API tests (section 5.5)."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend.app.dashboard_api import create_app
 from backend.app.operator_world import (
@@ -159,6 +162,81 @@ def test_reservations_expose_state_and_owner(world):
             "RELEASING",
             "BLOCKED",
         }
+
+
+def test_config_states_role_and_rights(client):
+    config = client.get("/api/config").json()
+    assert config["role"] == "operator viewer"
+    assert config["controls_wheels"] is False
+    assert config["accepts_tasks"] is True
+    assert config["auth_required"] is False
+    assert config["map_version"] == "ants-arena-v1"
+
+
+def test_events_can_be_saved_as_csv(client):
+    client.post(
+        "/api/tasks",
+        json={"pickup_node": "N-1-2", "dropoff_node": "N-9-10"},
+    )
+    response = client.get("/api/log.csv")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    lines = response.text.strip().splitlines()
+    assert lines[0] == "tick,kind,detail"
+    assert any("TASK_QUEUED" in line for line in lines[1:])
+    assert "attachment" in response.headers["content-disposition"]
+
+
+def test_tasks_can_be_saved_as_csv(client):
+    client.post(
+        "/api/tasks",
+        json={"pickup_node": "N-1-2", "dropoff_node": "N-9-10"},
+    )
+    lines = client.get("/api/tasks.csv").text.strip().splitlines()
+    assert lines[0].startswith("task_id,pickup_node,dropoff_node")
+    assert any("N-1-2" in line for line in lines[1:])
+
+
+def test_full_state_can_be_saved_as_json(client):
+    response = client.get("/api/log.json")
+    payload = json.loads(response.text)
+    assert payload["map_version"] == "ants-arena-v1"
+    assert "rovers" in payload
+
+
+def test_token_protects_writes_not_reads(world, monkeypatch):
+    monkeypatch.setenv("ANTS_DASHBOARD_TOKEN", "s3cret")
+    client = TestClient(create_app(world))
+
+    assert client.get("/api/state").status_code == 200
+    assert client.get("/api/config").json()["auth_required"] is True
+    denied = client.post(
+        "/api/tasks",
+        json={"pickup_node": "N-1-2", "dropoff_node": "N-9-10"},
+    )
+    assert denied.status_code == 401
+    assert client.post("/api/replan").status_code == 401
+
+    allowed = client.post(
+        "/api/tasks",
+        json={"pickup_node": "N-1-2", "dropoff_node": "N-9-10"},
+        headers={"X-ANTS-Token": "s3cret"},
+    )
+    assert allowed.status_code == 200
+    assert client.post(
+        "/api/replan", headers={"X-ANTS-Token": "s3cret"}
+    ).status_code == 200
+
+
+def test_token_closes_the_websocket_without_it(world, monkeypatch):
+    monkeypatch.setenv("ANTS_DASHBOARD_TOKEN", "s3cret")
+    client = TestClient(create_app(world))
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws") as websocket:
+            websocket.receive_json()
+
+    with client.websocket_connect("/ws?token=s3cret") as websocket:
+        assert websocket.receive_json()["map_version"] == "ants-arena-v1"
 
 
 def test_superseded_plans_are_kept(world):

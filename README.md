@@ -55,6 +55,12 @@ python -m planning.benchmark --seeds 20 --repeats 5
 Map facts: 27 topometric nodes and 32 edges, 75 grid nodes in an 11 x 17 cell
 arena. Edges are weighted: one cell costs 20 ticks, so one node is not one tick.
 
+The allocation cost has a battery term and a priority term, and a bounded
+re-allocation rule moves a task off a faulted rover. Their values, and the
+replan policy, are in `config/team_b_settings.json`. That file is the single
+place to update when Team A answers; the tests compare it with the code and
+fail if the two disagree.
+
 ## Digital Twin dashboard (Team B)
 
 ```powershell
@@ -67,6 +73,12 @@ Open http://127.0.0.1:8000. The page shows the arena, rover poses and pose age,
 the task queue, active and superseded plans, zone reservations and planner
 status. It reads state over a WebSocket and sends task/replan requests over
 HTTP. It never sends wheel commands.
+
+The "Save log" link downloads the event feed (`/api/log.csv`).
+`/api/tasks.csv` saves the task table and `/api/log.json` saves the full state.
+Set `ANTS_DASHBOARD_TOKEN` to require the `X-ANTS-Token` header on task and
+replan requests, and `?token=` on the WebSocket. Leave it unset for open reads
+on the local network.
 
 For frontend development run `npm --prefix frontend run dev` and open
 http://127.0.0.1:5173; Vite proxies `/api` and `/ws` to port 8000.

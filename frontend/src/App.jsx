@@ -552,6 +552,9 @@ export default function App() {
           <span className={`pill conn-${connection}`}>{connection}</span>
           <span className="mono">{clock.toFixed(1)} s sim</span>
           <span className="mono muted">{state?.map_version || "map ?"}</span>
+          <a className="log-link" href="/api/log.csv" download>
+            Save log
+          </a>
         </div>
       </header>
 
