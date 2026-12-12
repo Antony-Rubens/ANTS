@@ -139,8 +139,9 @@ Question: When may a task be moved to another rover? Allowed triggers (rover
 fault, blocked over N ticks, new urgent task, battery drop), the maximum
 re-plans per task, the anti-thrash rule, and who approves a move during the
 demo.
-Why: re-allocation is not implemented; each replan currently makes a new
-`plan_id`.
+Why: each replan currently makes a new `plan_id`.
+Default in use: only a rover fault moves a task, a task moves at most twice,
+and a task with no safe free rover is reported (`reallocation_moves`).
 Answer:
 Owner: Date: Evidence:
 
@@ -193,7 +194,9 @@ Owner: Date: Evidence:
 Question: Give the triggers and limits for replanning: pose age, blocked for N
 ticks, new task, fault, operator command. Give the minimum interval between
 replans and the retry count for `NO_PATH` and `TIMEOUT`.
-Why: the planner has no runtime trigger policy yet.
+Why: the policy is implemented but its values are defaults.
+Default in use: stale pose, 40 blocked ticks, fault, new task, operator
+request or failed plan; 20 ticks between replans; 2 retries.
 Answer:
 Owner: Date: Evidence:
 
@@ -311,6 +314,8 @@ Owner: Date: Evidence:
 ### A-5.5-5 — Log and evidence retention
 Question: What must be logged, for how long, in which format (CSV, JSON,
 video), and who keeps the copy for the report?
+Default in use: events as CSV, tasks as CSV and the full state as JSON, kept in
+memory until restart, downloaded from the dashboard.
 Answer:
 Owner: Date: Evidence:
 
