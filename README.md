@@ -55,11 +55,12 @@ python -m planning.benchmark --seeds 20 --repeats 5
 Map facts: 27 topometric nodes and 32 edges, 75 grid nodes in an 11 x 17 cell
 arena. Edges are weighted: one cell costs 20 ticks, so one node is not one tick.
 
-The allocation cost has a battery term and a priority term, and a bounded
-re-allocation rule moves a task off a faulted rover. Their values, and the
-replan policy, are in `config/team_b_settings.json`. That file is the single
-place to update when Team A answers; the tests compare it with the code and
-fail if the two disagree.
+The allocation cost is travel to the pickup, then to the drop-off, plus one
+dwell tick, in ticks. It has no battery term and no priority term; those inputs
+are still open with Team A. A bounded re-allocation rule moves a task off a
+faulted rover. The replan policy is in `config/team_b_settings.json`. That file
+is the single place to update when Team A answers; the tests compare it with the
+code and fail if the two disagree.
 
 ## Section 4 software (Team A)
 

@@ -27,14 +27,9 @@
   },
   "allocation": {
     "answers": "A-5.2-1, A-5.2-2, A-5.2-3",
-    "battery_unit": "percent",
-    "battery_percent_per_m": 0.35,
-    "battery_reserve_percent": 10.0,
-    "low_battery_percent": 40.0,
-    "charger_nodes": ["N-1-0"],
-    "battery_penalty_ticks": 40,
-    "priority_discount_ticks": 30,
-    "max_priority_level": 3,
+    "cost": "dijkstra travel to pickup + pickup to drop-off + dwell, in ticks",
+    "battery_term": "not implemented, waits on A-5.2-1",
+    "priority_term": "not implemented, waits on A-5.2-2",
     "max_moves_per_task": 2
   },
   "replanning": {

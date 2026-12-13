@@ -1,35 +1,16 @@
 """
 Hungarian task allocation.
 
-Base cost is the documented one: C(i, j) = Dijkstra travel time from rover i's
-start node to the task pickup plus pickup to drop-off, plus one dwell tick per
-task. The unit is ticks.
+Cost is the documented one:
 
-Two extra terms are added with **stated defaults**, because Team A has not yet
-supplied the real values (see docs/TEAM_B_INPUTS_FROM_TEAM_A.md, items
-A-5.2-1 and A-5.2-2). Both terms are tick equivalents, so the objective stays
-in one unit:
+    C(i, j) = Dijkstra travel time from rover i's start node to the task pickup
+              + Dijkstra travel time from pickup to drop-off
+              + one dwell tick per task
 
-- Battery: a rover must keep enough charge to finish the task and reach a
-  charger. A pair below that reserve is infeasible. A rover that finishes
-  below ``LOW_BATTERY_PERCENT`` pays a penalty of up to
-  ``BATTERY_PENALTY_TICKS``, so a healthier rover wins a close call.
-- Priority: a higher-priority task gets a discount of up to
-  ``MAX_PRIORITY_LEVEL`` x ``PRIORITY_DISCOUNT_TICKS``. When there are more
-  tasks than rovers, this is what makes the urgent task the one that gets a
-  rover.
-
-Defaults in use (replace when Team A answers):
-
-======================  ==============================================
-Battery unit            percent, 0..100
-Use per task leg        0.35 % per metre (0.0175 % per tick)
-Reserve kept           10 %
-Low battery limit       40 %
-Charger nodes           N-1-0 (one corner charger)
-Max battery penalty     40 ticks
-Priority range          0..3, 1 level = 30 ticks discount
-======================  ==============================================
+The unit is ticks. Nothing else enters the cost. The battery model and the
+priority rules are still open inputs from Team A (A-5.2-1, A-5.2-2), so a task
+keeps its ``priority`` value for the record, but the cost ignores it. No
+battery-aware allocation is claimed.
 
 SciPy's ``linear_sum_assignment`` does the assignment. Infeasible pairs get a
 large finite cost so SciPy can still build a full matrix, and any pair that is
@@ -38,7 +19,7 @@ assigned at that cost is reported as unassigned with a reason.
 
 from dataclasses import dataclass, field
 
-from .maps import DWELL_TICKS, TICKS_PER_M
+from .maps import DWELL_TICKS
 
 INFEASIBLE_COST = 10 ** 9
 
@@ -46,18 +27,7 @@ SUCCESS = "SUCCESS"
 INVALID_INPUT = "INVALID_INPUT"
 NO_ROUTE = "NO_ROUTE"
 
-# -- stated defaults, pending Team A (A-5.2-1, A-5.2-2) --------------------
-
-BATTERY_UNIT = "percent"
-BATTERY_PERCENT_PER_M = 0.35
-BATTERY_PERCENT_PER_TICK = BATTERY_PERCENT_PER_M / TICKS_PER_M
-BATTERY_RESERVE_PERCENT = 10.0
-LOW_BATTERY_PERCENT = 40.0
-CHARGER_NODES = ("N-1-0",)
-BATTERY_PENALTY_TICKS = 40
-
-PRIORITY_DISCOUNT_TICKS = 30
-MAX_PRIORITY_LEVEL = 3
+REASON_COST = "cost = travel to pickup + pickup to drop-off + dwell"
 
 # Re-allocation (input A-5.2-3). A task may move at most this many times before
 # it is failed, which stops two rovers from trading the same task forever.
@@ -90,9 +60,6 @@ class Assignment:
     cost_ticks: int
     reason: str
     base_ticks: int = 0
-    battery_penalty_ticks: int = 0
-    priority_discount_ticks: int = 0
-    battery_after_percent: float = None
 
     def as_dict(self):
         return {
@@ -100,9 +67,6 @@ class Assignment:
             "task_id": self.task_id,
             "cost_ticks": self.cost_ticks,
             "base_ticks": self.base_ticks,
-            "battery_penalty_ticks": self.battery_penalty_ticks,
-            "priority_discount_ticks": self.priority_discount_ticks,
-            "battery_after_percent": self.battery_after_percent,
             "reason": self.reason,
         }
 
@@ -131,48 +95,16 @@ class AllocationResult:
         }
 
 
-def _charger_return_ticks(arena, node_id, charger_nodes):
-    distances = arena.dijkstra(node_id)
-    hops = [distances[c] for c in charger_nodes if distances.get(c) is not None]
-    return min(hops) if hops else 0
+def cost_breakdown(arena, start_node, task, dwell=DWELL_TICKS):
+    """Return the cost terms for one rover/task pair.
 
-
-def battery_penalty_ticks(battery_after_percent):
-    """Penalty in ticks for finishing a task with a low battery."""
-
-    if battery_after_percent is None:
-        return 0
-    span = LOW_BATTERY_PERCENT - BATTERY_RESERVE_PERCENT
-    if span <= 0:
-        return 0
-    shortfall = LOW_BATTERY_PERCENT - battery_after_percent
-    if shortfall <= 0:
-        return 0
-    return int(round(min(1.0, shortfall / span) * BATTERY_PENALTY_TICKS))
-
-
-def priority_discount_ticks(priority):
-    """Discount in ticks for a high-priority task."""
-
-    level = max(0, min(int(priority or 0), MAX_PRIORITY_LEVEL))
-    return level * PRIORITY_DISCOUNT_TICKS
-
-
-def cost_breakdown(arena, start_node, task, dwell=DWELL_TICKS,
-                   battery_percent=None, charger_nodes=CHARGER_NODES):
-    """Return every cost term for one rover/task pair.
-
-    ``feasible`` is False when the map has no route or the rover cannot finish
-    the task and reach a charger while keeping the reserve.
+    ``feasible`` is False when the map has no route to the pickup or from the
+    pickup to the drop-off.
     """
 
     terms = {
         "base_ticks": INFEASIBLE_COST,
         "travel_ticks": 0,
-        "battery_penalty_ticks": 0,
-        "priority_discount_ticks": priority_discount_ticks(task.priority),
-        "battery_after_percent": None,
-        "battery_required_percent": None,
         "feasible": False,
     }
 
@@ -194,66 +126,29 @@ def cost_breakdown(arena, start_node, task, dwell=DWELL_TICKS,
     base = to_pickup + to_drop + dwell
     terms["travel_ticks"] = to_pickup + to_drop
     terms["base_ticks"] = base
-
-    if battery_percent is not None:
-        return_ticks = _charger_return_ticks(arena, task.dropoff_node, charger_nodes)
-        required = (base + return_ticks) * BATTERY_PERCENT_PER_TICK
-        terms["battery_required_percent"] = round(required, 3)
-        terms["battery_after_percent"] = round(battery_percent - base * BATTERY_PERCENT_PER_TICK, 3)
-        if battery_percent - required < BATTERY_RESERVE_PERCENT:
-            return terms
-        terms["battery_penalty_ticks"] = battery_penalty_ticks(terms["battery_after_percent"])
-
-    objective = (
-        base
-        + terms["battery_penalty_ticks"]
-        - terms["priority_discount_ticks"]
-    )
-    terms["cost_ticks"] = max(0, int(objective))
+    terms["cost_ticks"] = base
     terms["feasible"] = True
     return terms
 
 
-def task_cost(arena, start_node, task, dwell=DWELL_TICKS,
-              battery_percent=None, charger_nodes=CHARGER_NODES):
-    """Objective ticks for one rover/task pair, or INFEASIBLE_COST."""
+def task_cost(arena, start_node, task, dwell=DWELL_TICKS):
+    """Cost in ticks for one rover/task pair, or INFEASIBLE_COST."""
 
-    terms = cost_breakdown(
-        arena, start_node, task, dwell=dwell,
-        battery_percent=battery_percent, charger_nodes=charger_nodes,
-    )
+    terms = cost_breakdown(arena, start_node, task, dwell=dwell)
     return terms["cost_ticks"] if terms["feasible"] else INFEASIBLE_COST
 
 
-def build_cost_matrix(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
-                      battery_percent=None):
-    rovers = list(rover_start_nodes)
-    battery_percent = battery_percent or {}
+def build_cost_matrix(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS):
     return [
         [
-            task_cost(
-                arena, rover_start_nodes[robot], task, dwell,
-                battery_percent=battery_percent.get(robot),
-            )
+            task_cost(arena, rover_start_nodes[robot], task, dwell)
             for task in tasks
         ]
-        for robot in rovers
+        for robot in rover_start_nodes
     ]
 
 
-def _battery_error(rover_start_nodes, battery_percent):
-    if battery_percent is None:
-        return ""
-    for robot, value in battery_percent.items():
-        if robot not in rover_start_nodes:
-            return f"battery given for unknown rover {robot}"
-        if value is None or not (0.0 <= float(value) <= 100.0):
-            return f"rover {robot} has a battery outside 0..100"
-    return ""
-
-
-def allocate(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
-             battery_percent=None):
+def allocate(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS):
     """Assign tasks to rovers with the Hungarian algorithm."""
 
     if arena is None:
@@ -292,17 +187,7 @@ def allocate(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
                     reason=f"task {task.task_id} uses unknown node {node}",
                 )
 
-    battery_error = _battery_error(rover_start_nodes, battery_percent)
-    if battery_error:
-        return AllocationResult(
-            INVALID_INPUT,
-            unassigned_tasks=[t.task_id for t in tasks],
-            reason=battery_error,
-        )
-
-    matrix = build_cost_matrix(
-        arena, rover_start_nodes, tasks, dwell, battery_percent=battery_percent
-    )
+    matrix = build_cost_matrix(arena, rover_start_nodes, tasks, dwell)
 
     from scipy.optimize import linear_sum_assignment
 
@@ -318,23 +203,14 @@ def allocate(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
         robot = rovers[row]
         if cost >= INFEASIBLE_COST:
             continue
-        terms = cost_breakdown(
-            arena, rover_start_nodes[robot], task, dwell,
-            battery_percent=(battery_percent or {}).get(robot),
-        )
+        terms = cost_breakdown(arena, rover_start_nodes[robot], task, dwell)
         assignments.append(
             Assignment(
                 robot_id=robot,
                 task_id=task.task_id,
                 cost_ticks=int(cost),
                 base_ticks=terms["base_ticks"],
-                battery_penalty_ticks=terms["battery_penalty_ticks"],
-                priority_discount_ticks=terms["priority_discount_ticks"],
-                battery_after_percent=terms["battery_after_percent"],
-                reason=(
-                    "cost = travel to pickup + pickup to drop-off + dwell"
-                    " + battery penalty - priority discount"
-                ),
+                reason=REASON_COST,
             )
         )
         assigned_tasks.add(task.task_id)
@@ -400,7 +276,6 @@ def reallocation_moves(
     task_owners,
     rover_start_nodes,
     tasks,
-    battery_percent=None,
     faulted=(),
     moves_by_task=None,
     max_moves_per_task=MAX_MOVES_PER_TASK,
@@ -450,15 +325,7 @@ def reallocation_moves(
             reason="no free rover for re-allocation",
         )
 
-    batteries = None
-    if battery_percent is not None:
-        batteries = {
-            robot: battery_percent[robot]
-            for robot in free
-            if robot in battery_percent
-        }
-
-    allocation = allocate(arena, free, moving, battery_percent=batteries)
+    allocation = allocate(arena, free, moving)
     moves = [
         ReallocationMove(
             task_id=assignment.task_id,
@@ -513,7 +380,6 @@ def recompute_on_completion(
     task_owners,
     rover_start_nodes,
     remaining_tasks,
-    battery_percent=None,
 ):
     """Recompute the allocation after one or more tasks complete.
 
@@ -532,18 +398,12 @@ def recompute_on_completion(
         )
 
     owners = dict(task_owners)
-    batteries = battery_percent or {}
     kept = {}
     pending = []
     for task in remaining_tasks:
         owner = owners.get(task.task_id, "")
         if owner and owner in rover_start_nodes:
-            cost = task_cost(
-                arena,
-                rover_start_nodes[owner],
-                task,
-                battery_percent=batteries.get(owner),
-            )
+            cost = task_cost(arena, rover_start_nodes[owner], task)
             if cost < INFEASIBLE_COST:
                 kept[task.task_id] = owner
                 continue
@@ -569,14 +429,7 @@ def recompute_on_completion(
             reason="no free rover for the remaining tasks",
         )
 
-    allocation = allocate(
-        arena,
-        free,
-        pending,
-        battery_percent={
-            robot: batteries[robot] for robot in free if robot in batteries
-        },
-    )
+    allocation = allocate(arena, free, pending)
     moves = [
         ReallocationMove(
             task_id=assignment.task_id,
@@ -603,8 +456,7 @@ def recompute_on_completion(
     )
 
 
-def brute_force_optimal_cost(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
-                             battery_percent=None):
+def brute_force_optimal_cost(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS):
     """Reference optimum for small instances. Used by the tests only."""
 
     from itertools import permutations
@@ -612,9 +464,7 @@ def brute_force_optimal_cost(arena, rover_start_nodes, tasks, dwell=DWELL_TICKS,
     rovers = list(rover_start_nodes)
     if not tasks or not rovers:
         return 0
-    matrix = build_cost_matrix(
-        arena, rover_start_nodes, tasks, dwell, battery_percent=battery_percent
-    )
+    matrix = build_cost_matrix(arena, rover_start_nodes, tasks, dwell)
     best = None
     if len(rovers) <= len(tasks):
         for row_order in permutations(range(len(tasks)), len(rovers)):

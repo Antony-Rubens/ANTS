@@ -29,15 +29,10 @@ def test_map_block_matches_the_built_map():
 
 def test_allocation_block_matches_the_code_defaults():
     settings = load_settings()["allocation"]
-    assert settings["battery_unit"] == allocation.BATTERY_UNIT
-    assert settings["battery_percent_per_m"] == allocation.BATTERY_PERCENT_PER_M
-    assert settings["battery_reserve_percent"] == allocation.BATTERY_RESERVE_PERCENT
-    assert settings["low_battery_percent"] == allocation.LOW_BATTERY_PERCENT
-    assert settings["battery_penalty_ticks"] == allocation.BATTERY_PENALTY_TICKS
-    assert settings["priority_discount_ticks"] == allocation.PRIORITY_DISCOUNT_TICKS
-    assert settings["max_priority_level"] == allocation.MAX_PRIORITY_LEVEL
+    assert settings["cost"].startswith("dijkstra travel")
+    assert "not implemented" in settings["battery_term"]
+    assert "not implemented" in settings["priority_term"]
     assert settings["max_moves_per_task"] == allocation.MAX_MOVES_PER_TASK
-    assert tuple(settings["charger_nodes"]) == allocation.CHARGER_NODES
 
 
 def test_replanning_and_dashboard_blocks_are_readable():
@@ -65,16 +60,6 @@ def test_bad_json_is_a_clear_error(tmp_path):
     path.write_text("{not json", encoding="utf-8")
     with pytest.raises(SettingsError, match="not valid JSON"):
         load_settings(path)
-
-
-def test_low_battery_below_reserve_is_rejected(tmp_path):
-    path = tmp_path / "settings.json"
-    path.write_text(json.dumps(_copy_of_shipped()), encoding="utf-8")
-    with pytest.raises(SettingsError, match="low_battery_percent"):
-        update_settings(
-            {"allocation": {"low_battery_percent": 5.0}},
-            path=path,
-        )
 
 
 def test_update_settings_writes_and_reloads(tmp_path):
