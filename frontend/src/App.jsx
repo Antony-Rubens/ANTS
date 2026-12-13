@@ -15,6 +15,13 @@ const STATE_COLOURS = {
 
 const POSE_COLOURS = { VALID: "#22c55e", DEGRADED: "#f59e0b", STALE: "#ef4444", INVALID: "#b91c1c" };
 
+const SAFETY_COLOURS = {
+  NOMINAL: "#22c55e",
+  HOLDING: "#f59e0b",
+  FAULT: "#ef4444",
+  E_STOP_LATCHED: "#f43f5e",
+};
+
 const RES_COLOURS = {
   REQUESTED: "#64748b",
   GRANTED: "#38bdf8",
@@ -264,16 +271,19 @@ function RoverTable({ state, selectedRobot, onSelect }) {
     <div className="panel">
       <div className="panel-header">
         <h2>Rovers</h2>
-        <span className="muted">pose age · battery · comms</span>
+        <span className="muted">pose age · telemetry · fault · safety</span>
       </div>
       <table>
         <thead>
           <tr>
             <th>Rover</th>
             <th>State</th>
+            <th>Safety</th>
+            <th>Faults</th>
             <th>Task</th>
             <th>Pose</th>
             <th>Age</th>
+            <th>Telemetry</th>
             <th>Battery</th>
             <th>Comms</th>
           </tr>
@@ -291,6 +301,14 @@ function RoverTable({ state, selectedRobot, onSelect }) {
                   {rover.state}
                 </span>
               </td>
+              <td>
+                <span className="pill" style={{ background: SAFETY_COLOURS[rover.safety_state] || "#475569" }}>
+                  {rover.safety_state || "—"}
+                </span>
+              </td>
+              <td className={rover.fault_flags ? "danger mono" : "mono"}>
+                {rover.fault_flags ? `0x${rover.fault_flags.toString(16)}` : "0"}
+              </td>
               <td className="mono">{rover.task_id || "—"}</td>
               <td>
                 <span className="pill" style={{ background: POSE_COLOURS[rover.localization] || "#475569" }}>
@@ -299,6 +317,9 @@ function RoverTable({ state, selectedRobot, onSelect }) {
               </td>
               <td className={rover.pose_age_s >= 1.5 ? "danger mono" : "mono"}>
                 {rover.pose_age_s.toFixed(2)} s
+              </td>
+              <td className={(rover.last_telemetry_s ?? 0) >= 1.5 ? "danger mono" : "mono"}>
+                {(rover.last_telemetry_s ?? 0).toFixed(2)} s
               </td>
               <td className="mono">{rover.battery.toFixed(0)}%</td>
               <td className="mono">{rover.comm}</td>
@@ -326,13 +347,16 @@ function TaskPanel({ state }) {
             <th>Drop-off</th>
             <th>State</th>
             <th>Rover</th>
+            <th>Cost</th>
             <th>Plan</th>
+            <th>Reason</th>
+            <th>Trigger</th>
           </tr>
         </thead>
         <tbody>
           {tasks.length === 0 && (
             <tr>
-              <td colSpan="6" className="muted">
+              <td colSpan="9" className="muted">
                 No tasks yet. Submit one below.
               </td>
             </tr>
@@ -346,7 +370,12 @@ function TaskPanel({ state }) {
                 <span className={`pill task-${task.state.toLowerCase()}`}>{task.state}</span>
               </td>
               <td className="mono">{task.robot_id || "—"}</td>
+              <td className="mono">
+                {task.cost_ticks == null ? "—" : `${task.cost_ticks} ticks`}
+              </td>
               <td className="mono small">{task.plan_id || "—"}</td>
+              <td className="small muted">{task.reason || "—"}</td>
+              <td className="small muted">{task.trigger || "—"}</td>
             </tr>
           ))}
         </tbody>
@@ -498,6 +527,80 @@ function TaskForm({ state, onSubmitted }) {
   );
 }
 
+function OperatorActions({ state, selectedRobot }) {
+  const rover = (state?.rovers || []).find((item) => item.robot_id === selectedRobot);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const send = async (path) => {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(path, { method: "POST" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || `HTTP ${response.status}`);
+    } catch (actionError) {
+      setError(actionError.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!rover) return null;
+  const estopped = rover.state === "E_STOP_LATCHED";
+  const holding = rover.state === "HOLDING";
+  return (
+    <div className="panel">
+      <div className="panel-header">
+        <h2>Actions · {rover.robot_id}</h2>
+        <span className="muted">{rover.safety_state || rover.state}</span>
+      </div>
+      <div className="row actions">
+        <button
+          type="button"
+          disabled={busy || estopped || holding}
+          onClick={() => send(`/api/rovers/${rover.robot_id}/hold`)}
+        >
+          Hold
+        </button>
+        <button
+          type="button"
+          disabled={busy || !holding}
+          onClick={() => send(`/api/rovers/${rover.robot_id}/resume`)}
+        >
+          Resume
+        </button>
+        <button
+          type="button"
+          disabled={busy || rover.state !== "FAULT"}
+          onClick={() => send(`/api/rovers/${rover.robot_id}/clear-fault`)}
+        >
+          Clear fault
+        </button>
+        <button
+          type="button"
+          className="danger"
+          disabled={busy || estopped}
+          onClick={() => send("/api/estop")}
+        >
+          ESTOP
+        </button>
+        <button
+          type="button"
+          disabled={busy || !estopped}
+          onClick={() => send("/api/estop/reset")}
+        >
+          Reset ESTOP
+        </button>
+      </div>
+      {error && <p className="danger small">{error}</p>}
+      <p className="muted small">
+        Hold and emergency stop change rover motion. They never send wheel commands.
+      </p>
+    </div>
+  );
+}
+
 function EventFeed({ state }) {
   const events = state?.events || [];
   return (
@@ -545,7 +648,7 @@ export default function App() {
         <div>
           <h1>ANTS Digital Twin</h1>
           <p className="muted small">
-            Operator view · read-only. Wheel control stays on the rover link.
+            Operator view · tasks, plans and safety actions. Wheel control stays on the rover link.
           </p>
         </div>
         <div className="topbar-right">
@@ -603,6 +706,7 @@ export default function App() {
             </p>
           </div>
 
+          <OperatorActions state={state} selectedRobot={selectedRobot} />
           <TaskForm state={state} onSubmitted={submitState} />
           <ReservationPanel state={state} />
           <EventFeed state={state} />

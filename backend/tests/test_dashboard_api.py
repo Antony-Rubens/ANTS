@@ -294,3 +294,49 @@ def test_superseded_plans_are_kept(world):
     assert len(history) >= 2
     assert sum(1 for plan in history if plan["active"]) == 1
     assert history[-1]["plan_id"] != history[0]["plan_id"]
+
+
+def test_hold_stops_motion_and_resume_continues(world):
+    plan = world._active_plan("r1")
+    world.hold("r1")
+    position = (world.rovers["r1"]["x_m"], world.rovers["r1"]["y_m"])
+    world.step()
+    world.step()
+    assert (world.rovers["r1"]["x_m"], world.rovers["r1"]["y_m"]) == position
+    assert world.rovers["r1"]["state"] == "HOLDING"
+    assert world.rovers["r1"]["safety_state"] == "HOLDING"
+
+    world.resume("r1")
+    assert world.rovers["r1"]["state"] == "MOVING"
+    assert plan["paused"] is False
+    world.step()
+    assert (world.rovers["r1"]["x_m"], world.rovers["r1"]["y_m"]) != position
+
+
+def test_estop_latches_until_reset(client, world):
+    response = client.post("/api/estop")
+    assert response.status_code == 200
+    states = {rover["state"] for rover in response.json()["state"]["rovers"]}
+    assert states == {"E_STOP_LATCHED"}
+
+    assert client.post("/api/estop/reset").status_code == 200
+    assert {rover["state"] for rover in world.rovers.values()}.isdisjoint(
+        {"E_STOP_LATCHED"}
+    )
+
+
+def test_operator_actions_reject_a_wrong_state(client):
+    assert client.post("/api/rovers/r1/resume").status_code == 409
+    assert client.post("/api/rovers/r1/clear-fault").status_code == 409
+    assert client.post("/api/rovers/r99/hold").status_code == 404
+
+
+def test_task_table_exposes_cost_and_reason(client):
+    state = client.get("/api/state").json()
+    assigned = [
+        task for task in state["tasks"] if task["state"] in ("ASSIGNED", "IN_PROGRESS")
+    ]
+    assert assigned
+    assert all(task["cost_ticks"] > 0 for task in assigned)
+    assert all("dwell" in task["reason"] for task in assigned)
+    assert all(task["trigger"] for task in assigned)

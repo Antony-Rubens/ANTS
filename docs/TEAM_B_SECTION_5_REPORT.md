@@ -53,28 +53,17 @@ Base cost is `travel to pickup + pickup to drop-off + 1 dwell tick`, in ticks,
 assigned with the Hungarian method (`scipy.optimize.linear_sum_assignment`).
 The tests compare the result with brute force on random 3 x 3 instances.
 
-Battery and priority terms use **stated defaults**, because Team A has not
-supplied the rules **`[A-5.2-1]` `[A-5.2-2]`**:
-
-| Term | Default | Rule |
-| --- | --- | --- |
-| Battery unit | percent 0..100 | |
-| Use | 0.35 % per metre | 0.0175 % per tick |
-| Reserve | 10 % | kept at the end of a task |
-| Low limit | 40 % | below this a rover pays a penalty |
-| Penalty | up to 40 ticks | linear from the low limit to the reserve |
-| Charger | `N-1-0` | one corner charger |
-| Priority | 0..3 | 30 ticks discount per level, cost floor 0 |
-
-A rover that cannot finish the task and reach a charger with the reserve left is
-infeasible for that task, so the task goes to another rover or stays unassigned.
+The cost has no battery term and no priority term. Those rules are still open
+inputs **`[A-5.2-1]` `[A-5.2-2]`**, so the allocator does not use them and no
+battery-aware allocation is claimed. A task keeps its `priority` value for the
+record. The cost matrix holds travel plus dwell only.
 
 Re-allocation follows one bounded rule **`[A-5.2-3]`**: only a rover fault moves
 a task, a task moves at most 2 times, and a task that finds no safe free rover is
 reported, not kept on the faulted rover.
 
-Every assignment records the base cost, battery penalty, priority discount and
-battery after the task, so the report can show the terms separately.
+Every assignment records its cost in ticks and a reason that names the cost
+terms.
 
 ## 5.3 Planning
 
@@ -193,6 +182,9 @@ event feed. It does not send wheel commands.
 | REST task and replan commands | working |
 | Pose quality VALID/DEGRADED/STALE/INVALID | working, thresholds **`[A-5.5-2]`** |
 | Saved log | `/api/log.csv`, `/api/tasks.csv`, `/api/log.json` |
+| Fault, safety state, telemetry age | shown per rover in the rover table |
+| Task cost and reason | shown per task in the task table |
+| Operator actions | hold, resume, clear fault, ESTOP and ESTOP reset over HTTP |
 | Access control | optional token in `ANTS_DASHBOARD_TOKEN`; writes and WebSocket need it **`[A-5.5-3]`** |
 | Live rover data | not connected; the feed spec is missing **`[A-5.5-1]`** |
 | Frontend automated tests | not present |

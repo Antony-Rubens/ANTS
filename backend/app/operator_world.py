@@ -46,6 +46,17 @@ RES_OCCUPIED = "OCCUPIED"
 RES_RELEASING = "RELEASING"
 RES_BLOCKED = "BLOCKED"
 
+ROVER_HOLDING = "HOLDING"
+ROVER_FAULT = "FAULT"
+ROVER_ESTOP = "E_STOP_LATCHED"
+
+SAFETY_NOMINAL = "NOMINAL"
+SAFETY_HOLD = "HOLDING"
+SAFETY_FAULT = "FAULT"
+SAFETY_ESTOP = "E_STOP_LATCHED"
+
+PAUSED_STATES = (ROVER_HOLDING, ROVER_FAULT, ROVER_ESTOP)
+
 TICKS_PER_STEP = 5  # 500 ms of planned time per dashboard step
 
 
@@ -85,12 +96,17 @@ class OperatorWorld:
             "state": "IDLE",
             "battery": battery,
             "fault_flags": 0,
+            "safety_state": SAFETY_NOMINAL,
+            "hold_reason": "",
             "task_id": "",
             "comm": "ONLINE",
             "localization": POSE_VALID,
             "pose_age_s": 0.0,
             "last_telemetry_s": 0.0,
             "_pose_seen_at": time.time(),
+            "_telemetry_at": time.time(),
+            "_hold_tick": None,
+            "_estop_tick": None,
         }
 
     def _seed(self, seed_scenario):
@@ -122,8 +138,10 @@ class OperatorWorld:
             "state": TASK_QUEUED,
             "robot_id": "",
             "plan_id": "",
+            "cost_ticks": None,
             "created_tick": self.tick,
             "reason": "",
+            "trigger": "",
         }
         self.tasks.append(task)
         self._event("TASK_QUEUED", f"{task['task_id']} {pickup_node} -> {dropoff_node}")
@@ -137,7 +155,11 @@ class OperatorWorld:
             if not queued:
                 return self.planner_status
 
-            from planning.allocation import Task, recompute_on_completion
+            from planning.allocation import (
+                REASON_COST,
+                Task,
+                recompute_on_completion,
+            )
 
             # Every unfinished task is offered, not only the queued ones, so
             # the no-churn rule runs on every replan. That rule keeps a task
@@ -161,10 +183,6 @@ class OperatorWorld:
                 }
                 return self.planner_status
 
-            batteries = {
-                robot_id: rover["battery"]
-                for robot_id, rover in self.rovers.items()
-            }
             owners = {
                 task["task_id"]: task["robot_id"]
                 for task in unfinished
@@ -187,7 +205,6 @@ class OperatorWorld:
                     )
                     for t in unfinished
                 ],
-                battery_percent=batteries,
             )
 
             by_id = {t["task_id"]: t for t in unfinished}
@@ -197,7 +214,9 @@ class OperatorWorld:
                 rover = self.rovers[move.to_robot]
                 task["state"] = TASK_ASSIGNED
                 task["robot_id"] = move.to_robot
-                task["reason"] = move.reason
+                task["reason"] = REASON_COST
+                task["trigger"] = move.reason
+                task["cost_ticks"] = move.cost_ticks
                 rover["task_id"] = task["task_id"]
                 rover["state"] = "IDLE"
                 self._event(
@@ -273,6 +292,115 @@ class OperatorWorld:
 
             return self.planner_status
 
+    # -- operator actions -------------------------------------------------
+
+    def hold(self, robot_id, reason="operator hold"):
+        """Stop a rover at its present pose and hold its task."""
+
+        with self.lock:
+            rover = self._rover(robot_id)
+            if rover["state"] == ROVER_ESTOP:
+                raise ValueError(f"{robot_id} is in emergency stop")
+            if rover["state"] == ROVER_HOLDING:
+                return rover["state"]
+            plan = self._active_plan(robot_id)
+            if plan:
+                plan["paused"] = True
+            rover["state"] = ROVER_HOLDING
+            rover["safety_state"] = SAFETY_HOLD
+            rover["hold_reason"] = reason
+            rover["_hold_tick"] = self.tick
+            self._event("HOLD", f"{robot_id}: {reason}")
+            return rover["state"]
+
+    def resume(self, robot_id):
+        """Release a hold and move the plan forward by the held time."""
+
+        with self.lock:
+            rover = self._rover(robot_id)
+            if rover["state"] != ROVER_HOLDING:
+                raise ValueError(f"{robot_id} is not on hold")
+            plan = self._active_plan(robot_id)
+            if plan:
+                held = self.tick - (rover["_hold_tick"] or self.tick)
+                self._shift_plan(plan, held)
+                plan["paused"] = False
+            rover["_hold_tick"] = None
+            rover["hold_reason"] = ""
+            rover["safety_state"] = SAFETY_NOMINAL
+            rover["state"] = (
+                "MOVING" if plan else ("READY" if rover["task_id"] else "IDLE")
+            )
+            self._event("RESUME", robot_id)
+            return rover["state"]
+
+    def clear_fault(self, robot_id):
+        """Clear a latched fault after the cause is gone."""
+
+        with self.lock:
+            rover = self._rover(robot_id)
+            if rover["state"] != ROVER_FAULT:
+                raise ValueError(f"{robot_id} has no fault to clear")
+            rover["fault_flags"] = 0
+            rover["safety_state"] = SAFETY_NOMINAL
+            rover["state"] = "READY" if rover["task_id"] else "IDLE"
+            self._event("FAULT_CLEARED", robot_id)
+            return rover["state"]
+
+    def estop(self, robot_id=None):
+        """Latch the emergency stop for one rover or the whole fleet."""
+
+        with self.lock:
+            targets = [robot_id] if robot_id else sorted(self.rovers)
+            for target in targets:
+                rover = self._rover(target)
+                plan = self._active_plan(target)
+                if plan:
+                    plan["paused"] = True
+                rover["state"] = ROVER_ESTOP
+                rover["safety_state"] = SAFETY_ESTOP
+                rover["_estop_tick"] = self.tick
+                self._event("ESTOP", target)
+            return targets
+
+    def reset_estop(self, robot_id=None):
+        """Reset a latched emergency stop. Motion does not restart by itself."""
+
+        with self.lock:
+            targets = [robot_id] if robot_id else sorted(self.rovers)
+            cleared = []
+            for target in targets:
+                rover = self._rover(target)
+                if rover["state"] != ROVER_ESTOP:
+                    continue
+                plan = self._active_plan(target)
+                if plan:
+                    stopped = self.tick - (rover["_estop_tick"] or self.tick)
+                    self._shift_plan(plan, stopped)
+                    plan["paused"] = False
+                rover["_estop_tick"] = None
+                rover["safety_state"] = SAFETY_NOMINAL
+                rover["state"] = (
+                    "MOVING" if plan else ("READY" if rover["task_id"] else "IDLE")
+                )
+                cleared.append(target)
+                self._event("ESTOP_RESET", target)
+            return cleared
+
+    def _rover(self, robot_id):
+        try:
+            return self.rovers[robot_id]
+        except KeyError:
+            raise KeyError(f"unknown rover {robot_id}")
+
+    @staticmethod
+    def _shift_plan(plan, ticks):
+        if not ticks:
+            return
+        for waypoint in plan["waypoints"]:
+            waypoint["planned_tick"] += ticks
+        plan["start_tick"] = plan.get("start_tick", 0) + ticks
+
     # -- simulation -------------------------------------------------------
 
     def step(self, ticks=TICKS_PER_STEP):
@@ -289,7 +417,14 @@ class OperatorWorld:
                 )
                 rover["localization"] = self._validity(rover["pose_age_s"])
                 rover["_pose_seen_at"] = time.time()
-                rover["last_telemetry_s"] = 0.0
+                rover["last_telemetry_s"] = round(
+                    max(0.0, time.time() - rover["_telemetry_at"]), 3
+                )
+                rover["_telemetry_at"] = time.time()
+
+                # A hold, a fault or a latched E-stop stops motion.
+                if rover["state"] in PAUSED_STATES:
+                    continue
 
                 if not plan:
                     rover["state"] = "IDLE" if not rover["task_id"] else "READY"
