@@ -11,7 +11,7 @@ import json
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -30,6 +30,7 @@ class TaskRequest(BaseModel):
     pickup_node: str = Field(min_length=1)
     dropoff_node: str = Field(min_length=1)
     priority: int = 0
+
 
 
 def _dashboard_settings():
@@ -71,6 +72,18 @@ def create_app(world=None):
             raise HTTPException(
                 status_code=401, detail="missing or wrong dashboard token"
             )
+
+    def _act(action):
+        """Run one operator action and return the fresh state."""
+
+        try:
+            with world.lock:
+                action()
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"state": world.snapshot()}
 
     @asynccontextmanager
     async def lifespan(app):
@@ -133,6 +146,32 @@ def create_app(world=None):
         check_token(http_request)
         status = world.replan()
         return {"planner": status, "state": world.snapshot()}
+
+    @app.post("/api/rovers/{robot_id}/hold")
+    def hold(robot_id: str, http_request: Request, body: dict = Body(default={})):
+        check_token(http_request)
+        reason = body.get("reason", "operator hold")
+        return _act(lambda: world.hold(robot_id, reason))
+
+    @app.post("/api/rovers/{robot_id}/resume")
+    def resume(robot_id: str, http_request: Request):
+        check_token(http_request)
+        return _act(lambda: world.resume(robot_id))
+
+    @app.post("/api/rovers/{robot_id}/clear-fault")
+    def clear_fault(robot_id: str, http_request: Request):
+        check_token(http_request)
+        return _act(lambda: world.clear_fault(robot_id))
+
+    @app.post("/api/estop")
+    def estop(http_request: Request, body: dict = Body(default={})):
+        check_token(http_request)
+        return _act(lambda: world.estop(body.get("robot_id")))
+
+    @app.post("/api/estop/reset")
+    def reset_estop(http_request: Request, body: dict = Body(default={})):
+        check_token(http_request)
+        return _act(lambda: world.reset_estop(body.get("robot_id")))
 
     @app.get("/api/log.csv")
     def log_events():

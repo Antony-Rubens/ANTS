@@ -1,6 +1,6 @@
 # Audit: sections 4 and 5 against the project plan
 
-Date: 12 December 2026. Checked by: Team B.
+Date: 13 December 2026. Checked by: Team B.
 
 This page checks the plan document `ANTS_Final_Project_Status_and_Remaining_Work`
 against the repository. It does not change the plan; it records what is done,
@@ -10,15 +10,16 @@ where the evidence is, and what is still open.
 
 | Ref | Commit | What it holds |
 | --- | --- | --- |
-| `origin/team-b` | `49aa0fc` | Planner, dashboard and HIL baseline. 203 tests pass. |
-| `feature/section-4-software` | `a5ec530` | All section 4 software: perception, execution, live UDP, planner join, zones, API token. 344 tests pass. |
-| `feature/team-b-planner-comparison` | pushed | The 5.4 four-planner comparison and its report. Not merged. |
-| `feature/team-b-section-5-tests` | pushed | Completion recompute, conflict-replan test, dashboard wiring. Not merged. |
+| `origin/team-b` | `6691958` | Merged baseline: planner, dashboard, section 4 software, planner comparison. 359 tests passed before this review. |
+| `feature/section-5-5-closure` | this branch | Section 5.5 view and actions, exact allocation cost, this page. 353 tests pass and the frontend build passes. |
 
-**Important:** `origin/team-b` does not contain `perception/` or `execution/`.
-Section 4 software is only on `feature/section-4-software`. The section 5
-extras are only on their two branches. The team-b branch alone does not meet
-sections 4.3 and 4.4 of the plan.
+`origin/team-b` now contains `perception/`, `execution/`, `hil/`,
+`planning/comparison.py` and the completion recompute. The earlier audit note
+that section 4 software was only on a side branch no longer applies.
+
+The test count on this branch is lower than the 359 on `6691958` because the
+battery and priority cost tests were removed together with those terms. No test
+was weakened or skipped; the removed tests covered code that no longer exists.
 
 ## Section 4
 
@@ -75,16 +76,17 @@ Not started. Every item needs the physical rover, the router and the bench.
 
 ## Section 5
 
-All items below are checked on `origin/team-b` (`49aa0fc`, 203 tests pass) and
-`planning/verify_maps.py` prints: 75 grid nodes, 27 topometric nodes, 32 edges,
-9 stations, 12 intersections, edge ticks 20/40/60/80, dwell 1 tick, 100 ms tick,
-20 ticks per metre.
+Checked on `origin/team-b` (`6691958`) and this branch. The full suite passes:
+`353 passed, 1 warning` (Starlette/httpx deprecation). The frontend build
+passes. `python -m planning.verify_maps` prints: 75 grid nodes, 112 obstacles of
+187, 27 topometric nodes, 32 edges, 9 stations, 12 intersections, edge ticks
+20/40/60/80, one node per tick False, 100 ms tick, 20 ticks per metre, dwell 1.
 
 ### 5.1 Existing map and planner verification
 
 | Plan item | Status | Evidence or gap |
 | --- | --- | --- |
-| Re-run tests, record command, commit, count, runtime | Done | `docs/TEAM_B_VERIFICATION.md`, 203 tests on `49aa0fc` |
+| Re-run tests, record command, commit, count, runtime | Done | `docs/TEAM_B_VERIFICATION.md`; 353 tests on this branch |
 | Verify 27/32 topometric and 75 grid from 11×17 | Done | `planning/verify_maps.py`, `test_maps.py` |
 | Label Hungarian, ST-A*, CBS, prioritised, conflict checker, viewer | Done | `docs/TEAM_B_SECTION_5_REPORT.md`; the viewer is the dashboard arena view |
 | Edge tick semantics, not one node per tick | Done | Edge weights 20/40/60/80; verifier prints `one node per tick: False` |
@@ -94,10 +96,10 @@ All items below are checked on `origin/team-b` (`49aa0fc`, 203 tests pass) and
 
 | Plan item | Status | Evidence or gap |
 | --- | --- | --- |
-| SciPy `linear_sum_assignment`, cost = Dijkstra plus dwell in ticks | Done | `planning/allocation.py` |
-| Do not describe battery-aware allocation as implemented | At risk | The code adds battery and priority terms with stated defaults, because Team A inputs are missing. The docstring and report call them defaults, but the allocation is battery-aware in effect. Team A must replace the defaults or the terms must be removed. |
-| Document inputs, infeasible pairs, outputs and reasons | Done | `AllocationResult`, `as_dict`, report |
-| Recompute on completion or unavailability without churn | Done on branch | `feature/team-b-section-5-tests`, `recompute_on_completion`; not on `team-b` |
+| SciPy `linear_sum_assignment`, cost = Dijkstra plus dwell in ticks | Done | `planning/allocation.py`: cost is travel to pickup + pickup to drop-off + dwell. No other term. |
+| Do not describe battery-aware allocation as implemented | Done | The battery and priority terms were removed. `cost_breakdown` returns base, travel, cost and feasible only. A task keeps its `priority` value for the record but the cost ignores it. |
+| Document inputs, infeasible pairs, outputs and reasons | Done | `AllocationResult`, `as_dict`, `REASON_COST`, report |
+| Recompute on completion or unavailability without churn | Done | `recompute_on_completion`, dashboard replan, tests; merged on `team-b` |
 | Brute-force check of the Hungarian result | Done | `test_allocation.py` |
 
 ### 5.3 Space-Time A*, CBS and prioritised planning
@@ -119,7 +121,7 @@ All items below are checked on `origin/team-b` (`49aa0fc`, 203 tests pass) and
 | 20 seeds and 5 repeats | Done | `run_benchmark(seeds=20, repeats=5)` |
 | Success rate, p50/p95, expansions, conflicts, cost, makespan, timeouts, reasons | Done | `planning/benchmark.py` `summarise` |
 | Wilson confidence intervals | Done | `wilson_interval` |
-| Compare independent A*, prioritised, grid-CBS, topometric CBS | Not merged | Exists on `feature/team-b-planner-comparison` with `planning/comparison.py` and `docs/TEAM_B_PLANNER_COMPARISON.md` |
+| Compare independent A*, prioritised, grid-CBS, topometric CBS | Done | `planning/comparison.py`, `docs/TEAM_B_PLANNER_COMPARISON.md`; merged on `team-b` |
 
 ### 5.5 Frontend and Digital Twin
 
@@ -129,26 +131,20 @@ All items below are checked on `origin/team-b` (`49aa0fc`, 203 tests pass) and
 | Rover ID, heading, pose, status colour | Done | Same file |
 | Stale or invalid localization shown, not hidden | Done | Hatched marker and label for STALE and INVALID |
 | Task queue and lifecycle | Done | Task table with state |
-| Hungarian cost and reason at a useful level | Partial | Task shows robot and plan, not cost or reason |
+| Hungarian cost and reason at a useful level | Done | Task table shows the cost in ticks, the cost terms in the reason, and the assignment trigger in its own column |
 | Plans with active and superseded, plan_id and map_version | Done | Plan list and path styling |
 | Zone reservations with owner and waiting rover | Done | Reservation list and `waits <robot>` |
-| Operator overview: state, battery, fault, telemetry time, pose age, comms, planner, safety | Partial | Battery, pose age and planner status shown; fault flags and safety state not rendered |
-| Operator actions: task, hold, resume, replan, clear fault, ESTOP | Partial | Task and replan exist. Hold, resume, clear fault and ESTOP wait for the execution manager, which is on the unmerged section 4 branch |
-| WebSockets for state, HTTP for actions, no wheel commands | Done | `/ws`, `/api/tasks`, `/api/replan`; `controls_wheels: false` |
+| Operator overview: state, battery, fault, telemetry time, pose age, comms, planner, safety | Done | Rover table shows fault flags, safety state and last telemetry age |
+| Operator actions: task, hold, resume, replan, clear fault, ESTOP | Done | `/api/rovers/{id}/hold`, `/resume`, `/clear-fault`, `/api/estop`, `/api/estop/reset`; buttons in the Actions panel. They act on the twin, not on wheel commands. |
+| WebSockets for state, HTTP for actions, no wheel commands | Done | `/ws`, `/api/tasks`, `/api/replan` and the rover actions; `controls_wheels: false` |
 | Session logging and optional replay view | Partial | CSV and JSON logs and a log view; no replay view |
 | Keep it minimal, no auth roles, no cloud | Mostly | No roles and no cloud; an optional single token was added, which is not in the plan |
 
-## Gaps to close before the PR
+## Gaps that remain
 
-1. Merge `feature/section-4-software` into `team-b`. Without it the branch has
-   no section 4 software at all.
-2. Merge the two section 5 branches so 5.2 completion recompute and the 5.4
-   four-planner comparison are on `team-b`.
-3. Decide the battery and priority terms in allocation: keep them labelled as
-   defaults, or remove them until Team A answers.
-4. Add fault flags and safety state to the operator overview.
-5. Add allocation cost and reason to the task table.
-6. Add hold, resume, clear-fault and ESTOP buttons after the execution manager
-   is merged.
-7. Sign the packet layout and the zone list on `docs/SIGNOFF_CHECKLIST.md`.
-8. Close the camera and hardware items only with real measurements.
+1. Sign the packet layout and the zone list on `docs/SIGNOFF_CHECKLIST.md`.
+2. Close the camera and hardware items only with real measurements.
+3. Answer the allocation inputs A-5.2-1 and A-5.2-2 before a battery or priority
+   term is added.
+4. Add an optional replay view if the plan requires one.
+5. Connect the live telemetry feed when Team A sends its spec (A-5.5-1).

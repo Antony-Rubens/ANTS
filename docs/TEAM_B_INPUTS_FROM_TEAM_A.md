@@ -109,19 +109,17 @@ Owner: Date: Evidence:
 
 ## 5.2 Task allocation
 
-Team B has added a battery term and a priority term with default values, so
-the work is not blocked. The defaults are listed in
-`docs/TEAM_B_VERIFICATION.md` section 5. Your answer replaces them; the rule
-stays the same.
+The allocator cost is the plan cost only: travel to the pickup, then to the
+drop-off, plus one dwell tick, in ticks. There is no battery term and no
+priority term. These answers add one only if Team A asks for it.
 
 ### A-5.2-1 — Battery model
 Question: Give the battery scale and unit (percent or volts), the low and
 critical thresholds, the consumption model (per metre, per tick or per task),
 the reserve needed to return to a charger, and the charger node IDs.
-Why: the current cost has no battery term; it is
-`travel to pickup + pickup to drop-off + 1 dwell tick`, in ticks.
-Default in use: 0.35 % per metre, 10 % reserve, 40 % low limit, one charger at
-`N-1-0`, maximum penalty 40 ticks.
+Why: the cost is `travel to pickup + pickup to drop-off + 1 dwell tick`, in
+ticks. It has no battery term until Team A answers.
+Current cost: no battery term.
 Answer:
 Owner: Date: Evidence:
 
@@ -130,7 +128,7 @@ Question: Give the priority range, whether a high-priority task may pre-empt a
 running task, the maximum wait allowed for a low-priority task, and whether
 priority may break first-in-first-out order.
 Why: the allocator takes a `priority` field but the cost ignores it.
-Default in use: priority 0..3, 30 ticks discount per level.
+Current cost: no priority term.
 Answer:
 Owner: Date: Evidence:
 
@@ -363,8 +361,8 @@ Owner: Date: Evidence:
 | --- | --- |
 | Map geometry differs | Update `planning/maps.py`, re-run `verify_maps`, retest |
 | Station IDs differ | Update `STATION_CELLS`, dashboard seed tasks, retest |
-| Battery model given | Add battery term to `task_cost` in `planning/allocation.py` |
-| Priority rules given | Add priority term and pre-emption rule to allocation |
+| Battery model given | Add the battery term to `task_cost` and its tests |
+| Priority rules given | Add the priority term and pre-emption rule to allocation |
 | Re-allocation rules given | Add re-allocation path to `planning/allocation.py` and dashboard replan |
 | Horizon approved | Record as agreed setting; remove the "deviation" note for that row |
 | CBS limit changed | Change `CBS_NODE_LIMIT` and rerun the benchmark |

@@ -31,12 +31,6 @@ RANGES = {
     ("map", "tick_ms"): (1, 1000),
     ("map", "rover_speed_m_s"): (0.01, 5.0),
     ("map", "dwell_ticks"): (0, 100),
-    ("allocation", "battery_percent_per_m"): (0.0, 20.0),
-    ("allocation", "battery_reserve_percent"): (0.0, 100.0),
-    ("allocation", "low_battery_percent"): (0.0, 100.0),
-    ("allocation", "battery_penalty_ticks"): (0, 100000),
-    ("allocation", "priority_discount_ticks"): (0, 100000),
-    ("allocation", "max_priority_level"): (0, 100),
     ("allocation", "max_moves_per_task"): (0, 100),
     ("replanning", "pose_age_replan_s"): (0.0, 600.0),
     ("replanning", "blocked_ticks_replan"): (0, 100000),
@@ -84,12 +78,8 @@ def _check(settings):
         if not low <= value <= high:
             raise SettingsError(f"{block}.{key} out of range {low}..{high}")
 
-    if settings["allocation"]["low_battery_percent"] <= settings["allocation"]["battery_reserve_percent"]:
-        raise SettingsError("low_battery_percent must be above battery_reserve_percent")
     if map_block["grid_cols"] < 1 or map_block["grid_rows"] < 1:
         raise SettingsError("grid size must be positive")
-    if not settings["allocation"]["charger_nodes"]:
-        raise SettingsError("allocation.charger_nodes must not be empty")
     if not isinstance(settings["dashboard"]["token_env"], str):
         raise SettingsError("dashboard.token_env must be a string")
     return settings

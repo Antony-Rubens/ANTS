@@ -291,6 +291,22 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.row.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.row.actions button {
+  flex: 1 1 45%;
+  margin-top: 0;
+}
+
+.row.actions button.danger {
+  border-color: #be123c;
+  background: linear-gradient(180deg, #e11d48, #9f1239);
+}
+
 .task-form label {
   display: flex;
   flex-direction: column;

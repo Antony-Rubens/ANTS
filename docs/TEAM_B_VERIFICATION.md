@@ -98,31 +98,16 @@ travel time (pickup -> drop-off) + 1 dwell tick`, in ticks. The tests compare
 the Hungarian result against brute-force optimal assignments on random 3 x 3
 instances.
 
-Two extra terms are implemented with **stated defaults**, because Team A has
-not supplied the real values yet (`docs/TEAM_B_INPUTS_FROM_TEAM_A.md`, items
-A-5.2-1 and A-5.2-2). Both terms are in tick units, so the objective stays in
-one unit and the Hungarian algorithm needs no change.
+The cost has no battery term and no priority term. The battery model and the
+priority rules are still open inputs (`docs/TEAM_B_INPUTS_FROM_TEAM_A.md`, items
+A-5.2-1 and A-5.2-2), so the code does not apply them and the report does not
+claim battery-aware allocation. A task keeps its `priority` value for the
+record, but the cost ignores it.
 
-| Term | Default in use | Rule |
-| --- | --- | --- |
-| Battery | percent 0..100 | A rover must finish the task and reach a charger while keeping 10 % in hand, else the pair is infeasible |
-| Use per map leg | 0.35 % per metre | 0.0175 % per tick at 20 ticks/m |
-| Reserve | 10 % | kept at the end of the task |
-| Low battery | 40 % | below this a rover pays a penalty |
-| Battery penalty | 40 ticks maximum | linear from the low limit down to the reserve |
-| Charger nodes | `N-1-0` | shown as one corner charger |
-| Priority | 0..3 | 30 ticks discount per level, capped at 3 levels |
-| Cost floor | 0 ticks | a discount never makes the objective negative |
-
-Every `Assignment` records `base_ticks`, `battery_penalty_ticks`,
-`priority_discount_ticks` and `battery_after_percent`, so the report can show
-the documented cost and each extra term separately. The dashboard passes each
-rover's battery to `allocate`, so a weak rover loses a close call.
-
-These numbers are assumptions, not validated settings. When Team A answers
-A-5.2-1 and A-5.2-2, change the constants at the top of
-`planning/allocation.py` and re-run the allocation tests. The tests check the
-rule (penalty, reserve, discount, cap), not the exact default values.
+Every `Assignment` records `base_ticks`, `cost_ticks` and a `reason` that names
+the cost terms. In the same way, the cost matrix holds only travel plus dwell.
+A battery or priority term is added only when Team A supplies the rule and the
+tests for it.
 
 ## 6. Deviations from the reported settings (section 5.3)
 
