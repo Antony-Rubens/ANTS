@@ -1,57 +1,110 @@
-"""Interactive UDP/HIL demonstration runner; normal startup is unaffected."""
+"""Interactive UDP/HIL demonstration runner; normal startup is unaffected.
 
+The demo drives the same execution manager and bridge as the supervised stack,
+so a command follows the same rules: the manager decides, the bridge builds the
+packet, and the mock rover checks boot identity, sequence and lease.
+
+The demo gets its poses from the same camera or recorded-frame feeder as the
+live stack. There is no fixed bench pose. If you cannot give the demo a camera
+or a frame folder, it has no pose and refuses to move.
+
+The one demo concession is that the bench arms the rovers at start, because an
+operator jogs them without a planner.
+"""
+
+import argparse
 import math
 import threading
 import time
 
-from protocol.packet import (
-    ARM, CMD_PACKET, DISARM, ESTOP, ESTOP_RESET, Packet, STOP, VEL,
-)
+from protocol.packet import CMD_PACKET, Packet
 from backend.app.udp_server import UDPServer
 from backend.app.rover_manager import RoverManager
+from execution.bridge import RoverBridge, robot_key
+from execution.manager import ExecutionManager
 from hil.udp_runner import HILRunner
+from perception.poses import VALID, PoseMessage
 
 
 class DemoRunner:
     REFRESH_INTERVAL = 0.2
 
-    def __init__(self, host="127.0.0.1", port=5005, clock=None):
+    def __init__(self, host="127.0.0.1", port=5005, clock=None,
+                 robot_ids=(1, 2, 3), pose_feeder=None):
         self.clock = clock or time.monotonic
+        ids = tuple(robot_ids)
+        if len(set(ids)) != len(ids):
+            raise ValueError("robot_ids must be unique")
+        self.robot_ids = ids
+        self.pose_feeder = pose_feeder
+        keys = tuple(robot_key(robot_id) for robot_id in ids)
+        self.execution = ExecutionManager(robot_ids=keys, clock=self.clock)
+        # The bench arms the rovers at start, so the bridge sends VEL first.
+        # It still re-arms after a disarm or an ESTOP reset.
+        self.bridge = RoverBridge(self.execution, clock=self.clock,
+                                  assume_armed=True)
         self.manager = RoverManager()
-        self.manager.register_rover(1)
-        self.manager.register_rover(2)
+        for robot_id in ids:
+            self.manager.register_rover(robot_id)
         self.server = UDPServer(host=host, port=port,
-                                rover_manager=self.manager, clock=self.clock)
+                                rover_manager=self.manager, clock=self.clock,
+                                telemetry_hook=self.bridge.on_telemetry)
         self.hil = None
         self.running = False
         self._lock = threading.RLock()
         self._shutdown_lock = threading.Lock()
         self._stop_lock = threading.Lock()
         self._shutdown_started = False
-        self._sequences = {1: 0, 2: 0}
+        self._sequences = {robot_id: 0 for robot_id in ids}
         self._refresh = {}
-        self._refresh_workers = {1: [], 2: []}
+        self._refresh_workers = {robot_id: [] for robot_id in ids}
         self._worker_errors = []
-        self._send_locks = {1: threading.Lock(), 2: threading.Lock()}
+        self._send_locks = {robot_id: threading.Lock() for robot_id in ids}
         # Serialize the complete command lifecycle, including refresh-worker
         # replacement, against other movement requests and safety commands.
-        self._lifecycle_locks = {1: threading.Lock(), 2: threading.Lock()}
+        self._lifecycle_locks = {robot_id: threading.Lock() for robot_id in ids}
+        if pose_feeder is not None:
+            pose_feeder.bind(self.execution)
 
+    # -- lifecycle --------------------------------------------------------
     def start(self):
         if self.running:
             return
         self.server.start()
         try:
             self.hil = HILRunner(
+                robot_ids=self.robot_ids,
                 backend_address=self.server.local_address,
+                clock=self.clock,
+                enforce_authority=True,
+                max_speed_m_s=self.execution.max_speed_m_s,
+                max_yaw_rad_s=self.execution.max_yaw_rad_s,
             )
             self.hil.start()
+            for node in self.hil.nodes:
+                node.pre_arm()
         except Exception:
             self.server.stop()
             self.hil = None
             raise
         self.running = True
 
+    def set_pose(self, robot_id, x_m, y_m, theta_rad=0.0):
+        """Publish one pose by hand, for a quick bench check."""
+
+        pose = PoseMessage(
+            robot_id=robot_key(robot_id), x_m=float(x_m), y_m=float(y_m),
+            theta_rad=float(theta_rad), t_host_acq=self.clock(),
+            frame_seq=1, validity=VALID,
+        )
+        self.execution.update_pose(pose, now=self.clock())
+        return pose
+
+    def _require_robot(self, robot_id):
+        if robot_id not in self.robot_ids:
+            raise KeyError(f"unknown robot {robot_id}")
+
+    # -- packets ----------------------------------------------------------
     def _packet(self, robot_id, command, linear=0.0, angular=0.0):
         linear_mm = round(linear * 1000)
         angular_mrad = round(angular * 1000)
@@ -67,12 +120,19 @@ class DemoRunner:
                       angular_velocity_mrad_s=angular_mrad,
                       lease_ms=1000, command=command)
 
-    def _send(self, robot_id, command, linear=0.0, angular=0.0):
-        packet = self._packet(robot_id, command, linear, angular)
-        return self.server.send_to_rover(packet)
+    def _dispatch(self, robot_id):
+        """Refresh the pose, then send this rover's packets from the manager."""
 
+        if self.pose_feeder is not None:
+            self.pose_feeder.update(self.clock())
+        for packet in self.bridge.command_packets(only=(robot_id,)):
+            self.server.send_to_rover(packet)
+
+    # -- operator commands ------------------------------------------------
     def arm(self, robot_id):
-        self._send(robot_id, ARM)
+        """The bench arms on start; a later move keeps the rover armed."""
+
+        self._require_robot(robot_id)
 
     def move(self, robot_id, linear, angular):
         if not all(math.isfinite(value) for value in (linear, angular)):
@@ -84,16 +144,21 @@ class DemoRunner:
                 raise RuntimeError("DemoRunner is shutting down")
             with self._lifecycle_locks[robot_id]:
                 self._cancel_refresh(robot_id)
+                if self.pose_feeder is not None:
+                    self.pose_feeder.update(self.clock())
+                self.execution.jog(robot_key(robot_id), linear, angular,
+                                   now=self.clock())
                 try:
                     with self._send_locks[robot_id]:
-                        self._send(robot_id, VEL, linear, angular)
+                        self._dispatch(robot_id)
                 except Exception:
                     self._cancel_refresh(robot_id)
+                    self.execution.hold(robot_key(robot_id))
                     raise
                 with self._lock:
                     event = threading.Event()
                     thread = threading.Thread(target=self._refresh_loop,
-                                              args=(robot_id, linear, angular, event),
+                                              args=(robot_id, event),
                                               daemon=True)
                     self._refresh[robot_id] = (event, thread)
                     self._refresh_workers[robot_id].append((event, thread))
@@ -114,13 +179,13 @@ class DemoRunner:
                             self._refresh.pop(robot_id, None)
                     raise
 
-    def _refresh_loop(self, robot_id, linear, angular, event):
+    def _refresh_loop(self, robot_id, event):
         while not event.wait(self.REFRESH_INTERVAL):
             try:
                 with self._send_locks[robot_id]:
                     if event.is_set():
                         return
-                    self._send(robot_id, VEL, linear, angular)
+                    self._dispatch(robot_id)
             except Exception as exc:
                 event.set()
                 self._record_refresh_error(robot_id, exc)
@@ -161,26 +226,30 @@ class DemoRunner:
     def stop_rover(self, robot_id):
         with self._lifecycle_locks[robot_id]:
             self._cancel_refresh(robot_id)
+            self.execution.hold(robot_key(robot_id))
             with self._send_locks[robot_id]:
-                self._send(robot_id, STOP)
+                self._dispatch(robot_id)
 
     def disarm(self, robot_id):
         with self._lifecycle_locks[robot_id]:
             self._cancel_refresh(robot_id)
+            self.execution.disarm(robot_key(robot_id))
             with self._send_locks[robot_id]:
-                self._send(robot_id, DISARM)
+                self._dispatch(robot_id)
 
     def estop(self, robot_id):
         with self._lifecycle_locks[robot_id]:
             self._cancel_refresh(robot_id)
+            self.execution.estop(robot_key(robot_id))
             with self._send_locks[robot_id]:
-                self._send(robot_id, ESTOP)
+                self._dispatch(robot_id)
 
     def reset_estop(self, robot_id):
         with self._lifecycle_locks[robot_id]:
             self._cancel_refresh(robot_id)
+            self.execution.reset_estop(robot_key(robot_id))
             with self._send_locks[robot_id]:
-                self._send(robot_id, ESTOP_RESET)
+                self._dispatch(robot_id)
 
     def stop(self):
         with self._stop_lock:
@@ -218,10 +287,44 @@ class DemoRunner:
                 raise failure
 
 
-def main():
-    runner = DemoRunner()
+def build_pose_feeder(manager, camera=None, frames=None, homography=None):
+    """Camera or recorded frames, with the calibration record they need."""
+
+    from perception.camera_source import CameraPoseSource, load_calibration
+    from perception.pose_feeder import PoseFeeder
+
+    if camera is None and frames is None:
+        return None
+    if homography is None:
+        raise ValueError("--camera and --frames need --homography")
+    source = CameraPoseSource.from_config(manager, load_calibration(homography))
+    return PoseFeeder(manager=manager, pose_source=source, camera=camera,
+                      frames=frames)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="ANTS interactive demo")
+    parser.add_argument("--camera", type=int, default=None)
+    parser.add_argument("--frames", default=None)
+    parser.add_argument("--homography", default=None)
+    parser.add_argument("--port", type=int, default=5005)
+    args = parser.parse_args(argv)
+
+    runner = DemoRunner(port=args.port)
+    try:
+        runner.pose_feeder = build_pose_feeder(
+            runner.execution, args.camera, args.frames, args.homography)
+        if runner.pose_feeder is None:
+            print("Give the demo a pose source: --camera 0 --homography FILE "
+                  "or --frames DIR --homography FILE.")
+            return 2
+        runner.pose_feeder.open()
+    except (ValueError, RuntimeError) as exc:
+        print(f"Pose source failed: {exc}")
+        return 2
     runner.start()
     print(f"ANTS UDP/HIL demo ready at {runner.server.local_address}. Type 'help' for commands.")
+    print("Rovers are armed at start. Poses come from the camera or frame folder.")
     try:
         while True:
             try:
@@ -235,7 +338,9 @@ def main():
             if action in {"quit", "exit"}:
                 break
             if action == "help":
-                print("arm <id> | vel <id> <linear_m_s> <angular_rad_s> | stop <id> | disarm <id> | estop <id> | reset <id> | quit")
+                print("vel <id> <linear_m_s> <angular_rad_s> | stop <id> | "
+                      "disarm <id> | estop <id> | reset <id> | "
+                      "pose <id> <x_m> <y_m> <theta_rad> | quit")
                 continue
             robot_id = int(words[1])
             try:
@@ -245,13 +350,17 @@ def main():
                 elif action == "disarm": runner.disarm(robot_id)
                 elif action == "estop": runner.estop(robot_id)
                 elif action == "reset": runner.reset_estop(robot_id)
+                elif action == "pose":
+                    runner.set_pose(robot_id, float(words[2]), float(words[3]),
+                                    float(words[4]))
                 else: print("Unknown command; type 'help'.")
             except (ValueError, RuntimeError, IndexError) as exc:
                 print(f"Command failed: {exc}")
     finally:
         runner.stop()
         print("ANTS demo stopped.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

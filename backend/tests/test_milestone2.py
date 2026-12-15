@@ -4,6 +4,13 @@ import threading
 import pytest
 
 from backend.app.demo_runner import DemoRunner
+from perception.pose_feeder import StaticPoseFeeder
+
+
+def make_demo(*args, **kwargs):
+    """A demo with an explicit fixed pose, because tests have no camera."""
+
+    return DemoRunner(*args, pose_feeder=StaticPoseFeeder(), **kwargs)
 from backend.app.udp_server import UDPServer
 from hil.mock_rover import MockRover
 from hil.udp_runner import HILRunner, PeriodicSchedule
@@ -75,7 +82,7 @@ def test_endpoint_expiry_boundary(elapsed, expired):
 
 @pytest.mark.parametrize("linear, angular", [(-32.768, -32.768), (32.767, 32.767)])
 def test_signed_velocity_conversion_boundaries(linear, angular):
-    runner = DemoRunner()
+    runner = make_demo()
     packet = runner._packet(1, VEL, linear, angular)
     assert packet.velocity_mm_s == round(linear * 1000)
     assert packet.angular_velocity_mrad_s == round(angular * 1000)
@@ -83,7 +90,7 @@ def test_signed_velocity_conversion_boundaries(linear, angular):
 
 @pytest.mark.parametrize("linear, angular", [(32.768, 0), (-32.769, 0), (0, 32.768), (0, -32.769)])
 def test_signed_velocity_overflow_rejected(linear, angular):
-    runner = DemoRunner()
+    runner = make_demo()
     with pytest.raises(ValueError):
         runner._packet(1, VEL, linear, angular)
 
@@ -100,7 +107,7 @@ def test_independent_100ms_telemetry_schedules():
 
 
 def test_stop_cancels_refresh_and_prevents_stale_velocity():
-    runner = DemoRunner()
+    runner = make_demo()
     sent = []
 
     class FakeServer:
@@ -121,10 +128,9 @@ def test_stop_cancels_refresh_and_prevents_stale_velocity():
 
 @pytest.mark.parametrize("action,command", [
     ("stop_rover", STOP), ("disarm", 4), ("estop", ESTOP),
-    ("reset_estop", ESTOP_RESET),
 ])
 def test_blocked_refresh_finishes_before_safety_command(action, command):
-    runner = DemoRunner()
+    runner = make_demo()
     send_lock = ObservedLock()
     runner._send_locks[1] = send_lock
     entered = threading.Event()
@@ -160,13 +166,28 @@ def test_blocked_refresh_finishes_before_safety_command(action, command):
     assert VEL not in sent[sent.index(command) + 1:]
 
 
+def test_reset_estop_after_a_latch_sends_the_reset_packet():
+    runner = make_demo()
+    sent = []
+
+    class FakeServer:
+        running = True
+        def send_to_rover(self, packet):
+            sent.append(packet.command)
+            return 28
+
+    runner.server = FakeServer()
+    runner.estop(1)
+    runner.reset_estop(1)
+    assert sent == [ESTOP, ESTOP_RESET]
+
+
 @pytest.mark.parametrize("action,command", [
     ("stop_rover", STOP), ("disarm", 4), ("estop", ESTOP),
-    ("reset_estop", ESTOP_RESET),
 ])
 def test_safety_command_racing_initial_velocity_invalidates_lifecycle(
         action, command):
-    runner = DemoRunner()
+    runner = make_demo()
     runner.REFRESH_INTERVAL = 60
     lifecycle_lock = ObservedLock()
     runner._lifecycle_locks[1] = lifecycle_lock
@@ -207,7 +228,7 @@ def test_safety_command_racing_initial_velocity_invalidates_lifecycle(
 
 
 def test_concurrent_moves_leave_one_authoritative_refresh_worker():
-    runner = DemoRunner()
+    runner = make_demo()
     runner.REFRESH_INTERVAL = 60
     shutdown_lock = ObservedLock()
     runner._shutdown_lock = shutdown_lock
@@ -264,7 +285,7 @@ def test_concurrent_moves_leave_one_authoritative_refresh_worker():
 
 
 def test_repeated_move_replaces_previous_refresh_lifecycle():
-    runner = DemoRunner()
+    runner = make_demo()
     runner.REFRESH_INTERVAL = 60
     sent = []
     class FakeServer:
@@ -281,12 +302,13 @@ def test_repeated_move_replaces_previous_refresh_lifecycle():
     assert not old_thread.is_alive()
     assert new_event is not old_event
     assert new_thread.is_alive()
-    assert sent == [(VEL, 200), (VEL, 400)]
+    # The manager clamps the requested 0.4 m/s to its 0.25 m/s limit.
+    assert sent == [(VEL, 200), (VEL, 250)]
     runner.stop_rover(1)
 
 
 def _runner_with_failing_refresh(interval=0.01):
-    runner = DemoRunner()
+    runner = make_demo()
     runner.REFRESH_INTERVAL = interval
     refresh_entered = threading.Event()
     release_refresh = threading.Event()
@@ -413,7 +435,7 @@ def test_stop_started_before_refresh_failure_records_and_joins_worker():
 
 
 def test_stop_racing_move_before_setup_rejects_move():
-    runner = DemoRunner()
+    runner = make_demo()
     shutdown_lock = ObservedLock()
     runner._shutdown_lock = shutdown_lock
     cleanup_entered = threading.Event()
@@ -450,7 +472,7 @@ def test_stop_racing_move_before_setup_rejects_move():
 
 
 def test_stop_racing_initial_vel_waits_then_joins_worker():
-    runner = DemoRunner()
+    runner = make_demo()
     runner.REFRESH_INTERVAL = 60
     shutdown_lock = ObservedLock()
     runner._shutdown_lock = shutdown_lock
@@ -494,7 +516,7 @@ def test_stop_racing_initial_vel_waits_then_joins_worker():
 
 
 def test_stop_racing_refresh_worker_registration_joins_worker(monkeypatch):
-    runner = DemoRunner()
+    runner = make_demo()
     runner.REFRESH_INTERVAL = 60
     shutdown_lock = ObservedLock()
     runner._shutdown_lock = shutdown_lock
@@ -540,7 +562,7 @@ def test_stop_racing_refresh_worker_registration_joins_worker(monkeypatch):
 
 
 def test_concurrent_moves_on_multiple_rovers_are_all_cleaned_up():
-    runner = DemoRunner()
+    runner = make_demo()
     runner.REFRESH_INTERVAL = 60
     refresh_threads = _track_refresh_threads(runner)
     sent = []
@@ -716,13 +738,13 @@ def test_live_endpoint_routes_expire_independently():
 
 
 def test_repeated_stop_and_shutdown_are_safe():
-    runner = DemoRunner(port=0)
+    runner = make_demo(port=0)
     runner.stop()
     runner.stop()
 
 
 def test_shutdown_closes_shared_hil_and_backend_workers():
-    runner = DemoRunner(host="127.0.0.1", port=0)
+    runner = make_demo(host="127.0.0.1", port=0)
     runner.start()
     hil_thread = runner.hil.thread
     backend_thread = runner.server.thread
@@ -747,7 +769,7 @@ def test_hil_start_failure_closes_backend_socket(monkeypatch):
             raise OSError("simulated HIL bind failure")
 
     monkeypatch.setattr("backend.app.demo_runner.HILRunner", FailedHIL)
-    runner = DemoRunner(host="127.0.0.1", port=0)
+    runner = make_demo(host="127.0.0.1", port=0)
     with pytest.raises(OSError, match="simulated HIL"):
         runner.start()
     assert runner.server.socket is None
@@ -777,7 +799,7 @@ def test_hil_worker_failure_is_recorded_and_surfaced():
 
 def test_backend_worker_failure_cleanup_propagates_and_is_idempotent(
         monkeypatch):
-    runner = DemoRunner(host="127.0.0.1", port=0)
+    runner = make_demo(host="127.0.0.1", port=0)
     failed = threading.Event()
 
     def fail_receive(_sock):
@@ -828,7 +850,7 @@ def test_demo_bind_failure_leaves_runner_stopped():
     occupied = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     occupied.bind(("127.0.0.1", 0))
     host, port = occupied.getsockname()
-    runner = DemoRunner(host, port)
+    runner = make_demo(host, port)
     try:
         with pytest.raises(OSError):
             runner.start()
@@ -841,7 +863,7 @@ def test_demo_bind_failure_leaves_runner_stopped():
 
 
 def test_two_rover_demo_command_isolation():
-    runner = DemoRunner(host="127.0.0.1", port=0)
+    runner = make_demo(host="127.0.0.1", port=0)
     runner.start()
     try:
         deadline = __import__("time").monotonic() + 2
@@ -856,8 +878,10 @@ def test_two_rover_demo_command_isolation():
             assert __import__("time").monotonic() < deadline
             threading.Event().wait(0.005)
         assert runner.hil.nodes[0].rover.linear_velocity == 0.25
-        assert runner.hil.nodes[1].rover.state == "UNARMED"
+        # The bench arms all rovers at start, so rover 2 stays IDLE but still.
+        assert runner.hil.nodes[1].rover.state == "IDLE"
+        assert runner.hil.nodes[1].rover.linear_velocity == 0.0
         runner.stop_rover(1)
-        assert runner.hil.nodes[1].rover.state == "UNARMED"
+        assert runner.hil.nodes[1].rover.linear_velocity == 0.0
     finally:
         runner.stop()

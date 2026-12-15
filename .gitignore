@@ -6,3 +6,7 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+node_modules/
+frontend/dist/
+.cloud-attachments/
+.freebuff/

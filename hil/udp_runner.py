@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 
+from execution.authority import CommandAuthority
 from protocol.packet import (
     ARM, CMD_PACKET, DISARM, ESTOP, ESTOP_RESET, Packet, STOP, TEL_PACKET,
     VEL, encode_packet, decode_packet, ProtocolError,
@@ -30,14 +31,35 @@ class PeriodicSchedule:
 class HILUDPNode:
     """One logical mock rover, driven by its runner's shared UDP socket."""
 
-    def __init__(self, robot_id, clock=None, inactivity_timeout=1.0):
+    def __init__(self, robot_id, clock=None, inactivity_timeout=1.0,
+                 enforce_authority=False, lease_ms=150, watchdog_ms=300,
+                 max_speed_m_s=None, max_yaw_rad_s=None):
         self.rover = MockRover(robot_id, clock=clock,
                                inactivity_timeout=inactivity_timeout)
         self._sequence = 0
         self._lock = threading.RLock()
+        self._clock = clock or time.monotonic
+        # The mock rover stands in for the ESP32, so it can judge commands with
+        # the same authority rules: boot identity, sequence, lease and ESTOP.
+        self.authority = None
+        self._authority_limits = {}
+        if max_speed_m_s is not None:
+            self._authority_limits["max_speed_m_s"] = float(max_speed_m_s)
+        if max_yaw_rad_s is not None:
+            self._authority_limits["max_yaw_rad_s"] = float(max_yaw_rad_s)
+        if enforce_authority:
+            self.authority = CommandAuthority(
+                robot_id, self.rover.boot_id, lease_ms=lease_ms,
+                watchdog_ms=watchdog_ms, clock=self._clock,
+                now=self._clock(), **self._authority_limits,
+            )
 
     def apply(self, packet):
         with self._lock:
+            if self.authority is not None:
+                decision = self.authority.accept(packet, self._clock())
+                if not decision.accepted:
+                    raise RuntimeError(decision.reason)
             if packet.command == ARM:
                 self.rover.arm()
             elif packet.command == VEL:
@@ -58,11 +80,49 @@ class HILUDPNode:
                 self.rover.stop()
                 self.rover.state = "UNARMED"
 
+    def pre_arm(self):
+        """Bench convenience: arm the rover and its authority at start."""
+
+        with self._lock:
+            self.rover.arm()
+            if self.authority is not None:
+                self.authority.arm(self._clock())
+
+    def reboot(self, boot_id=None):
+        with self._lock:
+            boot_id = self.rover.reboot(boot_id)
+            if self.authority is not None:
+                self.authority = CommandAuthority(
+                    self.rover.robot_id, boot_id,
+                    lease_ms=round(self.authority.lease_s * 1000),
+                    watchdog_ms=round(self.authority.watchdog_s * 1000),
+                    clock=self._clock, now=self._clock(),
+                    **self._authority_limits,
+                )
+            return boot_id
+
+    def update(self, dt):
+        """Advance the rover and apply the lease as a stop-on-hold rule."""
+
+        with self._lock:
+            if (self.authority is not None
+                    and self.rover.state == "MOVING"
+                    and not self.authority.motion_allowed(self._clock())):
+                # No accepted command inside the lease: stop without waiting
+                # for the next packet.
+                self.rover.linear_velocity = 0.0
+                self.rover.angular_velocity = 0.0
+                self.rover.state = "WATCHDOG"
+                self.rover._last_command_time = None
+                self.authority.disarm()
+            self.rover.update(dt)
+
     def telemetry(self):
         with self._lock:
             rover = self.rover
             packet = Packet(
                 robot_id=rover.robot_id, packet_type=TEL_PACKET,
+                session_id=rover.boot_id,
                 sequence=self._sequence,
                 velocity_mm_s=round(rover.linear_velocity * 1000),
                 angular_velocity_mrad_s=round(rover.angular_velocity * 1000),
@@ -76,15 +136,20 @@ class HILUDPNode:
 class HILRunner:
     """Owns one shared socket and independently scheduled mock rover nodes."""
 
-    def __init__(self, robot_ids=(1, 2), host="127.0.0.1",
+    def __init__(self, robot_ids=(1, 2, 3), host="127.0.0.1",
                  backend_address=None, telemetry_interval=0.1,
-                 inactivity_timeout=1.0, clock=None):
+                 inactivity_timeout=1.0, clock=None,
+                 enforce_authority=False, max_speed_m_s=None,
+                 max_yaw_rad_s=None):
         self.host = host
         self.backend_address = backend_address
         self.telemetry_interval = telemetry_interval
         self.clock = clock or time.monotonic
         self.nodes = [HILUDPNode(robot_id, clock=self.clock,
-                                 inactivity_timeout=inactivity_timeout)
+                                 inactivity_timeout=inactivity_timeout,
+                                 enforce_authority=enforce_authority,
+                                 max_speed_m_s=max_speed_m_s,
+                                 max_yaw_rad_s=max_yaw_rad_s)
                       for robot_id in robot_ids]
         self._nodes_by_id = {node.rover.robot_id: node for node in self.nodes}
         if len(self._nodes_by_id) != len(self.nodes):
@@ -153,14 +218,21 @@ class HILRunner:
                 dt = max(0.0, now - previous)
                 previous = now
                 for node in self.nodes:
-                    with node._lock:
-                        node.rover.update(dt)
+                    node.update(dt)
                     if schedules[node.rover.robot_id].due(now):
                         self._send_telemetry(sock, node)
         except Exception as exc:
             if self.running:
                 self.worker_error = exc
                 self.running = False
+
+    def reboot(self, robot_id, boot_id=None):
+        """Reset one mock rover during a trial."""
+
+        node = self._nodes_by_id.get(robot_id)
+        if node is None:
+            raise KeyError(f"unknown robot {robot_id}")
+        return node.reboot(boot_id)
 
     def _send_telemetry(self, sock, node):
         if self.backend_address is None:

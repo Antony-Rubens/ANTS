@@ -12,10 +12,13 @@ import math
 class MockRover:
 
     def __init__(self, robot_id, wheel_base=0.20, clock=None,
-                 inactivity_timeout=1.0):
+                 inactivity_timeout=1.0, boot_id=1):
         import time
 
         self.robot_id = robot_id
+        # A reboot gives a new boot identity. The rover never resumes motion
+        # after a reboot; it boots UNARMED and needs a new arm and plan.
+        self.boot_id = int(boot_id)
         self.wheel_base = wheel_base
         self._clock = clock or time.monotonic
         self.inactivity_timeout = inactivity_timeout
@@ -101,6 +104,16 @@ class MockRover:
         self.theta = (
             (self.theta + math.pi) % (2 * math.pi)
         ) - math.pi
+
+    def reboot(self, boot_id=None):
+        """Simulate a reset: new boot identity, no motion, UNARMED."""
+
+        self.boot_id = (self.boot_id + 1) if boot_id is None else int(boot_id)
+        self.linear_velocity = 0.0
+        self.angular_velocity = 0.0
+        self.state = "UNARMED"
+        self._last_command_time = None
+        return self.boot_id
 
     def get_telemetry(self):
         return {
