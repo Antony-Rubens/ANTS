@@ -26,7 +26,7 @@ def world():
 
 @pytest.fixture()
 def client(world):
-    return TestClient(create_app(world))
+    return TestClient(create_app(world, live_feed=False))
 
 
 def test_health_and_map(client):
@@ -248,7 +248,7 @@ def test_full_state_can_be_saved_as_json(client):
 
 def test_token_protects_writes_not_reads(world, monkeypatch):
     monkeypatch.setenv("ANTS_DASHBOARD_TOKEN", "s3cret")
-    client = TestClient(create_app(world))
+    client = TestClient(create_app(world, live_feed=False))
 
     assert client.get("/api/state").status_code == 200
     assert client.get("/api/config").json()["auth_required"] is True
@@ -272,7 +272,7 @@ def test_token_protects_writes_not_reads(world, monkeypatch):
 
 def test_token_closes_the_websocket_without_it(world, monkeypatch):
     monkeypatch.setenv("ANTS_DASHBOARD_TOKEN", "s3cret")
-    client = TestClient(create_app(world))
+    client = TestClient(create_app(world, live_feed=False))
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws") as websocket:
             websocket.receive_json()

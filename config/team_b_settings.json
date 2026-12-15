@@ -48,7 +48,7 @@
     "controls_wheels": false,
     "token_env": "ANTS_DASHBOARD_TOKEN",
     "allowed_origins": ["*"],
-    "live_feed_configured": false,
+    "live_feed_configured": true,
     "live_feed_host": "127.0.0.1",
     "live_feed_port": 5005,
     "log_limit": 2000,

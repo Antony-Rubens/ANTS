@@ -169,16 +169,22 @@ h2 {
   display: inline-block;
 }
 
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
-  table-layout: fixed;
+  table-layout: auto;
 }
 
+th,
 td {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 th {
@@ -195,6 +201,16 @@ th {
 td {
   padding: 7px 8px;
   border-bottom: 1px solid rgba(30, 41, 59, 0.5);
+}
+
+td.wrap-cell {
+  min-width: 180px;
+  white-space: normal;
+}
+
+.live-on {
+  background: #15803d;
+  color: #f0fdf4;
 }
 
 tbody tr {

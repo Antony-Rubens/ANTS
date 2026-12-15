@@ -2,7 +2,7 @@
 
 Status date: 15 December 2026
 Owner: Team B (mancity142)
-Basis: `team-b` plus `feature/section-5-5-closure`; 385 tests pass; frontend build passes.
+Basis: `team-b` plus `feature/section-5-5-closure`; 390 tests pass; frontend build passes.
 
 Every item has an ID. Team A can answer each ID in the "Answer" line and add a
 link or file. Team B marks an item **closed** only when the evidence is in the
@@ -288,7 +288,9 @@ Question: Give the UDP or WebSocket source for live data: protocol and version,
 packet size, IP and port, send rate, field list and units (x, y, theta, tick,
 battery, fault flags, pose quality, `plan_id`, `map_version`). Send one sample
 capture file (pcap or hex dump) and the decoder you use.
-Why: the dashboard now shows simulated motion only. It has no live feed.
+Why: the dashboard now receives the 28-byte telemetry packet on UDP 5005, but
+the packet has no x, y or theta. A live pose source and one sample capture are
+still needed.
 Answer:
 Owner: Date: Evidence:
 
@@ -375,7 +377,7 @@ Owner: Date: Evidence:
 | CBS limit changed | Change `CBS_NODE_LIMIT` and rerun the benchmark |
 | Scenario data received | Re-run S1–S8 with the original seeds and compare |
 | HIL slot received | Run the hardware benchmark and add L3 evidence |
-| Live feed spec received | Add a UDP reader to `backend/app/operator_world.py` |
+| Live pose source received | Add a pose decoder to `backend/app/operator_world.py` |
 | Access rule received | Add login or state "read-only, LAN only" in the report |
 | Thresholds received | Mark each result pass or fail in the report |
 
@@ -398,7 +400,7 @@ Owner: Date: Evidence:
 > the evidence. A short reply in the file is enough.
 >
 > These answers are the input for our next stage: map agreement, battery and
-> priority cost, re-allocation, hardware benchmark and live dashboard feed.
+> priority cost, re-allocation, hardware benchmark and dashboard live pose source.
 >
 > Thanks,
 > Team B

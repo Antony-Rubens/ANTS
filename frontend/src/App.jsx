@@ -226,6 +226,7 @@ function ArenaView({ state, selectedRobot, onSelect }) {
           const colour = colourForRover(state, rover.robot_id);
           const stale = rover.localization === "STALE" || rover.localization === "INVALID";
           const selected = rover.robot_id === selectedRobot;
+          const labelY = y > arena.rows - 0.6 ? y - 1.05 : y + 1.25;
           return (
             <g
               key={rover.robot_id}
@@ -248,7 +249,7 @@ function ArenaView({ state, selectedRobot, onSelect }) {
                 fill={colour}
                 transform={`translate(${x} ${y}) rotate(${(-rover.theta_rad * 180) / Math.PI})`}
               />
-              <text x={x} y={y + 1.25} className="rover-label">
+              <text x={x} y={labelY} className="rover-label">
                 {rover.robot_id}
                 {stale ? " · stale" : ""}
               </text>
@@ -275,62 +276,131 @@ function RoverTable({ state, selectedRobot, onSelect }) {
     <div className="panel">
       <div className="panel-header">
         <h2>Rovers</h2>
-        <span className="muted">pose age · telemetry · fault · safety</span>
+        <span className="muted">pose age · telemetry · fault · safety · UDP</span>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>Rover</th>
-            <th>State</th>
-            <th>Safety</th>
-            <th>Faults</th>
-            <th>Task</th>
-            <th>Pose</th>
-            <th>Age</th>
-            <th>Telemetry</th>
-            <th>Battery</th>
-            <th>Comms</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rovers.map((rover) => (
-            <tr
-              key={rover.robot_id}
-              className={rover.robot_id === selectedRobot ? "selected" : ""}
-              onClick={() => onSelect(rover.robot_id)}
-            >
-              <td className="mono">{rover.robot_id}</td>
-              <td>
-                <span className="pill" style={{ background: STATE_COLOURS[rover.state] || "#475569" }}>
-                  {rover.state}
-                </span>
-              </td>
-              <td>
-                <span className="pill" style={{ background: SAFETY_COLOURS[rover.safety_state] || "#475569" }}>
-                  {rover.safety_state || "—"}
-                </span>
-              </td>
-              <td className={rover.fault_flags ? "danger mono" : "mono"}>
-                {rover.fault_flags ? `0x${rover.fault_flags.toString(16)}` : "0"}
-              </td>
-              <td className="mono">{rover.task_id || "—"}</td>
-              <td>
-                <span className="pill" style={{ background: POSE_COLOURS[rover.localization] || "#475569" }}>
-                  {rover.localization}
-                </span>
-              </td>
-              <td className={rover.pose_age_s >= 1.5 ? "danger mono" : "mono"}>
-                {rover.pose_age_s.toFixed(2)} s
-              </td>
-              <td className={(rover.last_telemetry_s ?? 0) >= 1.5 ? "danger mono" : "mono"}>
-                {(rover.last_telemetry_s ?? 0).toFixed(2)} s
-              </td>
-              <td className="mono">{rover.battery.toFixed(0)}%</td>
-              <td className="mono">{rover.comm}</td>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Rover</th>
+              <th>State</th>
+              <th>Velocity</th>
+              <th>Safety</th>
+              <th>Faults</th>
+              <th>Task</th>
+              <th>Pose</th>
+              <th>Age</th>
+              <th>Telemetry</th>
+              <th>Battery</th>
+              <th>Comms</th>
+              <th>Source</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rovers.map((rover) => (
+              <tr
+                key={rover.robot_id}
+                className={rover.robot_id === selectedRobot ? "selected" : ""}
+                onClick={() => onSelect(rover.robot_id)}
+              >
+                <td className="mono">{rover.robot_id}</td>
+                <td>
+                  <span className="pill" style={{ background: STATE_COLOURS[rover.state] || "#475569" }}>
+                    {rover.state}
+                  </span>
+                </td>
+                <td className="mono">
+                  {rover.source === "LIVE_UDP"
+                    ? `${rover.linear_m_s.toFixed(2)} m/s · ${rover.angular_rad_s.toFixed(2)} rad/s`
+                    : "—"}
+                </td>
+                <td>
+                  <span className="pill" style={{ background: SAFETY_COLOURS[rover.safety_state] || "#475569" }}>
+                    {rover.safety_state || "—"}
+                  </span>
+                </td>
+                <td className={rover.fault_flags ? "danger mono" : "mono"}>
+                  {rover.fault_flags ? `0x${rover.fault_flags.toString(16)}` : "0"}
+                </td>
+                <td className="mono">{rover.task_id || "—"}</td>
+                <td>
+                  <span className="pill" style={{ background: POSE_COLOURS[rover.localization] || "#475569" }}>
+                    {rover.localization}
+                  </span>
+                </td>
+                <td className={rover.pose_age_s >= 1.5 ? "danger mono" : "mono"}>
+                  {rover.pose_age_s.toFixed(2)} s
+                </td>
+                <td className={(rover.last_telemetry_s ?? 0) >= 1.5 ? "danger mono" : "mono"}>
+                  {(rover.last_telemetry_s ?? 0).toFixed(2)} s
+                </td>
+                <td className="mono">
+                  {rover.battery_mv === 0
+                    ? "—"
+                    : rover.battery_mv
+                      ? `${rover.battery.toFixed(0)}% · ${(rover.battery_mv / 1000).toFixed(2)} V`
+                      : rover.battery != null
+                        ? `${rover.battery.toFixed(0)}%`
+                        : "—"}
+                </td>
+                <td className={rover.comm === "ONLINE" ? "mono" : "mono danger"}>{rover.comm}</td>
+                <td
+                  className="mono"
+                  title={
+                    rover.session_id == null
+                      ? ""
+                      : `boot ${rover.session_id} · seq ${rover.sequence}`
+                  }
+                >
+                  <span className={`pill ${rover.source === "LIVE_UDP" ? "live-on" : ""}`}>
+                    {rover.source === "LIVE_UDP" ? "UDP" : "SIM"}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function LiveFeedPanel({ state }) {
+  const live = state?.live_feed || {};
+  const source = live.source || "SIMULATION";
+  const isLive = source === "LIVE_UDP";
+  const label = isLive ? "LIVE UDP" : live.enabled ? "UDP READY" : "SIMULATION";
+  return (
+    <div className="panel">
+      <div className="panel-header">
+        <h2>Telemetry link</h2>
+        <span className={`pill ${isLive ? "live-on" : ""}`}>{label}</span>
+      </div>
+      <div className="kv">
+        <span>Source</span>
+        <strong className="mono">{source}</strong>
+      </div>
+      <div className="kv">
+        <span>UDP address</span>
+        <span className="mono">{live.enabled ? `${live.host}:${live.port}` : "—"}</span>
+      </div>
+      <div className="kv">
+        <span>Packets</span>
+        <span className="mono">
+          {live.packets ?? 0} valid · {live.invalid_packets ?? 0} invalid
+        </span>
+      </div>
+      <div className="kv">
+        <span>Last packet</span>
+        <span className="mono">
+          {live.last_packet_age_s == null ? "—" : `${live.last_packet_age_s.toFixed(2)} s`}
+        </span>
+      </div>
+      <div className="kv">
+        <span>Pose source</span>
+        <span className="mono">{live.pose_source || "SIMULATION"}</span>
+      </div>
+      {live.error && <p className="small danger">{live.error}</p>}
     </div>
   );
 }
@@ -343,47 +413,49 @@ function TaskPanel({ state }) {
         <h2>Tasks</h2>
         <span className="muted">{tasks.length} total</span>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Pickup</th>
-            <th>Drop-off</th>
-            <th>State</th>
-            <th>Rover</th>
-            <th>Cost</th>
-            <th>Plan</th>
-            <th>Reason</th>
-            <th>Trigger</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tasks.length === 0 && (
+      <div className="table-wrap">
+        <table>
+          <thead>
             <tr>
-              <td colSpan="9" className="muted">
-                No tasks yet. Submit one below.
-              </td>
+              <th>ID</th>
+              <th>Pickup</th>
+              <th>Drop-off</th>
+              <th>State</th>
+              <th>Rover</th>
+              <th>Cost</th>
+              <th>Plan</th>
+              <th>Reason</th>
+              <th>Trigger</th>
             </tr>
-          )}
-          {tasks.map((task) => (
-            <tr key={task.task_id}>
-              <td className="mono">{task.task_id}</td>
-              <td className="mono">{task.pickup_node}</td>
-              <td className="mono">{task.dropoff_node}</td>
-              <td>
-                <span className={`pill task-${task.state.toLowerCase()}`}>{task.state}</span>
-              </td>
-              <td className="mono">{task.robot_id || "—"}</td>
-              <td className="mono">
-                {task.cost_ticks == null ? "—" : `${task.cost_ticks} ticks`}
-              </td>
-              <td className="mono small">{task.plan_id || "—"}</td>
-              <td className="small muted">{task.reason || "—"}</td>
-              <td className="small muted">{task.trigger || "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {tasks.length === 0 && (
+              <tr>
+                <td colSpan="9" className="muted">
+                  No tasks yet. Submit one below.
+                </td>
+              </tr>
+            )}
+            {tasks.map((task) => (
+              <tr key={task.task_id}>
+                <td className="mono">{task.task_id}</td>
+                <td className="mono">{task.pickup_node}</td>
+                <td className="mono">{task.dropoff_node}</td>
+                <td>
+                  <span className={`pill task-${task.state.toLowerCase()}`}>{task.state}</span>
+                </td>
+                <td className="mono">{task.robot_id || "—"}</td>
+                <td className="mono">
+                  {task.cost_ticks == null ? "—" : `${task.cost_ticks} ticks`}
+                </td>
+                <td className="mono small">{task.plan_id || "—"}</td>
+                <td className="small muted wrap-cell">{task.reason || "—"}</td>
+                <td className="small muted wrap-cell">{task.trigger || "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -697,17 +769,19 @@ function ReplayPanel({ state }) {
             const slot = Math.max(0, robotIds.indexOf(robotId));
             const stale =
               rover.localization === "STALE" || rover.localization === "INVALID";
+            const cy = arena.rows - rover.y_m / pitch;
+            const labelY = cy > arena.rows - 0.6 ? cy - 0.95 : cy + 1.0;
             return (
               <g key={`replay-${robotId}`} opacity={stale ? 0.5 : 1}>
                 <circle
                   cx={rover.x_m / pitch}
-                  cy={arena.rows - rover.y_m / pitch}
+                  cy={cy}
                   r="0.5"
                   fill={ROVER_COLOURS[slot % ROVER_COLOURS.length]}
                 />
                 <text
                   x={rover.x_m / pitch}
-                  y={arena.rows - rover.y_m / pitch + 1.0}
+                  y={labelY}
                   className="rover-label"
                 >
                   {robotId}
@@ -773,6 +847,8 @@ export default function App() {
 
   const clock = state?.clock_s ?? 0;
   const planner = state?.planner || {};
+  const live = state?.live_feed || {};
+  const liveSource = live.source === "LIVE_UDP" ? "LIVE UDP" : live.enabled ? "UDP READY" : "SIMULATION";
 
   return (
     <div className="app">
@@ -785,7 +861,12 @@ export default function App() {
         </div>
         <div className="topbar-right">
           <span className={`pill conn-${connection}`}>{connection}</span>
-          <span className="mono">{clock.toFixed(1)} s sim</span>
+          <span className={`pill ${liveSource === "LIVE UDP" ? "live-on" : ""}`}>
+            {liveSource}
+          </span>
+          <span className="mono">
+            {clock.toFixed(1)} s {liveSource === "LIVE UDP" ? "live" : "sim"}
+          </span>
           <span className="mono muted">{state?.map_version || "map ?"}</span>
           <a className="log-link" href="/api/log.csv" download>
             Save log
@@ -809,6 +890,7 @@ export default function App() {
         </section>
 
         <section className="column narrow">
+          <LiveFeedPanel state={state} />
           <div className="panel">
             <div className="panel-header">
               <h2>Planner</h2>

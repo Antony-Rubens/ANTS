@@ -11,7 +11,7 @@ where the evidence is, and what is still open.
 | Ref | Commit | What it holds |
 | --- | --- | --- |
 | `origin/team-b` | `e44e80f` | Merged baseline: planner, dashboard, section 4 software, planner comparison, allocation cost fix, dashboard columns. 353 tests pass. |
-| `feature/section-5-5-closure` | this branch | Replay view, calibration and optics tools, firmware vector header, exact allocation cost, dashboard views and review alignment. 385 tests pass and the frontend build passes. |
+| `feature/section-5-5-closure` | this branch | Replay view, calibration and optics tools, firmware vector header, exact allocation cost, dashboard views and review alignment. 390 tests pass and the frontend build passes. |
 
 `origin/team-b` now contains `perception/`, `execution/`, `hil/`,
 `planning/comparison.py` and the completion recompute. The earlier audit note
@@ -77,7 +77,7 @@ Not started. Every item needs the physical rover, the router and the bench.
 ## Section 5
 
 Checked on `origin/team-b` (`e44e80f`) and this branch. The full suite passes:
-`385 passed, 1 warning` (Starlette/httpx deprecation). The frontend build
+`390 passed, 1 warning` (Starlette/httpx deprecation). The frontend build
 passes. `python -m planning.verify_maps` prints: 75 grid nodes, 112 obstacles of
 187, 27 topometric nodes, 32 edges, 9 stations, 12 intersections, edge ticks
 6/12/18/24, one node per tick False, 100 ms tick, 0.15 m cells, 1.65 x 2.55 m
@@ -87,7 +87,7 @@ arena, 0.25 m/s, 6 ticks per cell, 40 ticks per metre, dwell 1.
 
 | Plan item | Status | Evidence or gap |
 | --- | --- | --- |
-| Re-run tests, record command, commit, count, runtime | Done | `docs/TEAM_B_VERIFICATION.md`; 385 tests on this branch |
+| Re-run tests, record command, commit, count, runtime | Done | `docs/TEAM_B_VERIFICATION.md`; 390 tests on this branch |
 | Verify 27/32 topometric and 75 grid from 11×17 | Done | `planning/verify_maps.py`, `test_maps.py` |
 | Label Hungarian, ST-A*, CBS, prioritised, conflict checker, viewer | Done | `docs/TEAM_B_SECTION_5_REPORT.md`; the viewer is the dashboard arena view |
 | Edge tick semantics, not one node per tick | Done | Edge weights 6/12/18/24; verifier prints `one node per tick: False` |
@@ -147,7 +147,9 @@ arena, 0.25 m/s, 6 ticks per cell, 40 ticks per metre, dwell 1.
 2. Close the camera and hardware items only with real measurements.
 3. Answer the allocation inputs A-5.2-1 and A-5.2-2 before a battery or priority
    term is added.
-4. Connect the live telemetry feed when Team A sends its spec (A-5.5-1).
+4. Confirm the live pose source when Team A sends its spec (A-5.5-1). The
+   dashboard receives live UDP telemetry on port 5005, but the packet has no
+   pose fields, so external live feeds show pose STALE.
 5. Confirm the arena scale (1.65 x 2.55 m at 0.15 m cells), the 0.25 m/s
    speed limit and the UDP ports (5006 rover, 5005 laptop) from the Zeroth
    review. The code, tests and reports now use these proposal values; joint
