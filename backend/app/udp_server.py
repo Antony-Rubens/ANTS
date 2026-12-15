@@ -9,6 +9,7 @@ import socket
 import threading
 import time
 
+from protocol.network import LAPTOP_PORT
 from protocol.packet import (
     decode_packet,
     encode_packet,
@@ -21,7 +22,7 @@ from protocol.packet import (
 
 class UDPServer:
 
-    def __init__(self, host="127.0.0.1", port=5005, rover_manager=None,
+    def __init__(self, host="127.0.0.1", port=LAPTOP_PORT, rover_manager=None,
                  endpoint_ttl=3.0, clock=None, telemetry_hook=None):
         self.host = host
         self.port = port

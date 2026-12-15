@@ -17,6 +17,7 @@ import math
 import threading
 import time
 
+from protocol.network import LAPTOP_PORT
 from protocol.packet import CMD_PACKET, Packet
 from backend.app.udp_server import UDPServer
 from backend.app.rover_manager import RoverManager
@@ -27,9 +28,10 @@ from perception.poses import VALID, PoseMessage
 
 
 class DemoRunner:
-    REFRESH_INTERVAL = 0.2
+    # Zeroth review: speed commands about 20 times a second.
+    REFRESH_INTERVAL = 0.05
 
-    def __init__(self, host="127.0.0.1", port=5005, clock=None,
+    def __init__(self, host="127.0.0.1", port=LAPTOP_PORT, clock=None,
                  robot_ids=(1, 2, 3), pose_feeder=None):
         self.clock = clock or time.monotonic
         ids = tuple(robot_ids)
@@ -307,7 +309,7 @@ def main(argv=None):
     parser.add_argument("--camera", type=int, default=None)
     parser.add_argument("--frames", default=None)
     parser.add_argument("--homography", default=None)
-    parser.add_argument("--port", type=int, default=5005)
+    parser.add_argument("--port", type=int, default=LAPTOP_PORT)
     args = parser.parse_args(argv)
 
     runner = DemoRunner(port=args.port)

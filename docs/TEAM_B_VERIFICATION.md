@@ -19,16 +19,26 @@ Result on the baseline commit before any Team B code (`main` at `577b2c9`,
 - Python 3.14.7, pytest 9.x, Windows 11.
 
 So the Milestone 2 test count in the project documents (92) reproduces on the
-current repository. The Milestone 1 count of 52 is a subset of those tests.
+baseline. The Milestone 1 count of 52 is a subset of those tests.
+
+Current branch `feature/section-5-5-closure` with the review alignment:
+
+```bash
+.venv/Scripts/python -m pytest backend/tests planning/tests perception/tests execution/tests -q
+```
+
+- 385 passed, 1 warning, about 9 s.
+- `npm --prefix frontend run build` passes.
 
 ## 2. What the repository actually contains
 
-The repository does **not** contain the Phase I map or planner code. There is
-no topometric map, grid map, Hungarian allocation, Space-Time A*, CBS,
-prioritised planner, conflict checker or benchmark in `main` or in the
-`team-b` branch. The planner figures in the project documents (27 nodes /
-32 edges, 75 grid nodes, 38/48 = 79.2 %, 2.3x speedup) therefore had no code
-to re-run.
+At the baseline commit, the repository did **not** contain the Phase I map or
+planner code. There was no topometric map, grid map, Hungarian allocation,
+Space-Time A*, CBS, prioritised planner, conflict checker or benchmark in
+`main` or in the `team-b` branch at that time. The planner figures in the
+project documents (27 nodes / 32 edges, 75 grid nodes, 38/48 = 79.2 %, 2.3x
+speedup) therefore had no code to re-run. The rebuilt planner is now present on
+`feature/section-5-5-closure`.
 
 Team B rebuilt the missing planner as the `planning/` package, from the
 documented arena description, and states clearly that it is a rebuild, not a
@@ -61,19 +71,24 @@ topometric nodes:         27
 topometric edges:         32
 topometric stations:      9
 topometric intersections: 12
-edge travel ticks:        [20, 40, 60, 80]
+edge travel ticks:        [6, 12, 18, 24]
 one node per tick:        False
 tick length:              100 ms
-ticks per metre:          20
+cell pitch:               0.15 m
+arena size:               1.65 m x 2.55 m
+rover speed:              0.25 m/s
+ticks per cell:           6
+ticks per metre:          40
 dwell ticks:              1
 ```
 
 Both documented counts reproduce: 27 nodes / 32 edges on the topometric map
 and 75 nodes on the 11 x 17 cell grid map.
 
-Edge tick semantics: edges are weighted. One cell costs 20 ticks at 0.5 m/s
-with a 100 ms tick, so a 1-cell edge costs 20 ticks and a 4-cell edge costs
-80 ticks. **One node is not one tick**, and the planner must never assume it.
+Edge tick semantics: edges are weighted. One 0.15 m cell costs 6 ticks at
+0.25 m/s with a 100 ms tick, so a 1-cell edge costs 6 ticks and a 4-cell edge
+costs 24 ticks. **One node is not one tick**, and the planner must never assume
+it.
 
 ## 4. Conflicts (section 5.1)
 
@@ -113,7 +128,7 @@ tests for it.
 
 | Reported setting | Implementation | Why |
 | --- | --- | --- |
-| A* horizon 200 ticks | 3 x the free-space route + 200 ticks, minimum 200 | 20 ticks per cell means 200 ticks covers only 10 m of a 17 m arena; a fixed 200-tick horizon returns NO_PATH for reachable stations |
+| A* horizon 200 ticks | 3 x the free-space route + 200 ticks, minimum 200 | 6 ticks per 0.15 m cell means 200 ticks covers about 5 m of the 2.55 m arena, but waiting for other rovers can exceed 200 ticks; the horizon stays length-aware |
 | CBS node limit 3 000 | 3 000 | unchanged |
 | Offline evaluation time limit 60 s | 60 s | unchanged; S8 scaling runs use 10 s |
 | Dwell 1 tick | 1 tick | unchanged |
@@ -198,8 +213,9 @@ recompute at once when a task completes while another task waits.
 
 ## 11. Known limitations
 
-- Map geometry is a documented rebuild. Both teams must confirm cell pitch,
-  arena size, station cells and world-frame axes before integration.
+- Map geometry is a documented rebuild aligned to the Zeroth review proposal
+  (0.15 m cells, 1.65 x 2.55 m arena, 0.25 m/s). Both teams must still confirm
+  cell pitch, arena size, station cells and world-frame axes before integration.
 - Battery and priority terms use stated defaults, not measured values. The
   battery drain rate, reserve, low limit, charger node and priority range need
   Team A's confirmation.

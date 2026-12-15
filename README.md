@@ -29,9 +29,9 @@ This remains the normal backend entry point.
 python -m backend.app.demo_runner
 ```
 
-The opt-in demo starts a backend UDP server and two software mock rovers. The HIL runner owns **one shared UDP socket** for both rover IDs; telemetry schedules and rover states remain independent. The backend binds localhost port 5005 by default. Use `arm <id>`, then `vel <id> <linear_m_s> <angular_rad_s>`. Other commands are `stop <id>`, `disarm <id>`, `estop <id>`, `reset <id>`, `help`, and `quit`. Press Ctrl+C or enter `quit` to shut down.
+The opt-in demo starts a backend UDP server and three software mock rovers. The HIL runner owns **one shared UDP socket** on port 5006 for the rover IDs; telemetry schedules and rover states remain independent. The backend binds localhost port 5005 by default. Use `arm <id>`, then `vel <id> <linear_m_s> <angular_rad_s>`. Other commands are `stop <id>`, `disarm <id>`, `estop <id>`, `reset <id>`, `help`, and `quit`. Press Ctrl+C or enter `quit` to shut down.
 
-VEL is refreshed every 200 ms while requested. The Python mock has a separate one-second inactivity timeout; this is a demo behavior, not the packet's `lease_ms` and not validated firmware safety behavior. Endpoint routes expire after three seconds without telemetry.
+VEL is refreshed every 50 ms (20 times a second) while requested and telemetry is sent every 100 ms (10 times a second), as the Zeroth review describes. The demo and supervised HIL path enforce the 150 ms command lease and 300 ms watchdog through `CommandAuthority`; a standalone mock rover without authority keeps its separate one-second inactivity timeout. Endpoint routes expire after three seconds without telemetry.
 
 ## Tests
 
@@ -52,8 +52,7 @@ python -m planning.verify_maps
 python -m planning.benchmark --seeds 20 --repeats 5
 ```
 
-Map facts: 27 topometric nodes and 32 edges, 75 grid nodes in an 11 x 17 cell
-arena. Edges are weighted: one cell costs 20 ticks, so one node is not one tick.
+Map facts: 27 topometric nodes and 32 edges, 75 grid nodes in an 11 x 17 cell arena. The cells are 0.15 m, so the arena is 1.65 m x 2.55 m. The rover speed is 0.25 m/s, so one cell costs 6 ticks and one metre costs 40 ticks. Edges are weighted, so one node is not one tick.
 
 The allocation cost is travel to the pickup, then to the drop-off, plus one
 dwell tick, in ticks. It has no battery term and no priority term; those inputs
@@ -141,6 +140,6 @@ http://127.0.0.1:5173; Vite proxies `/api` and `/ws` to port 8000.
 ## Current limitations
 
 - The 28-byte fixed-point packet codec is a candidate, not a frozen firmware interface.
-- Session establishment, sequence freshness, acknowledgements, and Python/ESP32 interoperability remain unresolved.
+- ESP32 session establishment, ACK handling, and Python/ESP32 interoperability remain unresolved; Python enforces boot identity, sequence freshness and the lease.
 - CRC32 detects accidental corruption and does not authenticate packets.
 - HIL is Python simulation. No firmware integration, physical testing, wiring validation, or hardware safety claim is made.

@@ -22,7 +22,7 @@ DEFAULT_MARKER_SIZE_M = 0.05
 # Marker centre sits ahead of the wheel-axle midpoint, which is the rover
 # reference point. Measure this on the real rover before physical use.
 DEFAULT_MARKER_OFFSET_M = (0.035, 0.0)
-DEFAULT_MAX_SPEED_M_S = 0.30
+DEFAULT_MAX_SPEED_M_S = 0.25  # Zeroth review: speed limit about 0.25 m/s
 DEFAULT_FRAME_INTERVAL_S = 1.0 / 30.0
 
 

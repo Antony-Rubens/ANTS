@@ -38,6 +38,7 @@ from .cbs import (
 from .conflicts import CBS_CONFLICT_KINDS, count_by_kind
 from .maps import (
     TICK_MS,
+    TICKS_PER_CELL,
     build_grid_arena,
     build_topometric_map,
     verification_report,
@@ -328,7 +329,7 @@ def to_markdown(comparison):
         f"- map_version: `{arena['map_version']}`",
         f"- topometric graph: {arena['topometric_nodes']} nodes, "
         f"{arena['topometric_edges']} edges, travel ticks {arena['edge_travel_ticks']}",
-        f"- grid graph: {comparison['grid_nodes']} nodes, one cell per edge (20 ticks)",
+        f"- grid graph: {comparison['grid_nodes']} nodes, one cell per edge ({TICKS_PER_CELL} ticks)",
         "- scenarios S1-S6 once, S7 over 20 seeds, S8 at 3/4/6/8/10 rovers",
         "- every planner gets the same start nodes, goal nodes and task set",
         "",

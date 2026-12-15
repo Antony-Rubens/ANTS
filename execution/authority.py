@@ -24,7 +24,7 @@ from protocol.packet import (
 
 DEFAULT_LEASE_MS = 150
 DEFAULT_WATCHDOG_MS = 300
-DEFAULT_MAX_SPEED_M_S = 0.30
+DEFAULT_MAX_SPEED_M_S = 0.25  # Zeroth review: speed limit about 0.25 m/s
 DEFAULT_MAX_YAW_RAD_S = 1.5
 
 # A sequence delta this large counts as an old packet, not a wrapped one.

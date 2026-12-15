@@ -6,7 +6,9 @@ from planning.maps import (
     CELL_PITCH_M,
     GRID_COLS,
     GRID_ROWS,
+    ROVER_SPEED_M_S,
     STATION_CELLS,
+    TICKS_PER_CELL,
     TICKS_PER_M,
     build_grid_map,
     build_topometric_map,
@@ -78,7 +80,7 @@ def test_edge_travel_times_differ_so_one_node_is_not_one_tick(arena):
     assert len(travel_times) > 1
     # Every travel time is a whole number of cells at the documented tick rate.
     for ticks in travel_times:
-        assert ticks % TICKS_PER_M == 0
+        assert ticks % TICKS_PER_CELL == 0
 
 
 def test_report_matches_documented_counts():
@@ -89,6 +91,13 @@ def test_report_matches_documented_counts():
     assert report["one_node_per_tick"] is False
     assert report["isolated_nodes"] == []
     assert report["topometric_stations"] == len(STATION_CELLS)
+    assert report["cell_pitch_m"] == 0.15
+    assert report["rover_speed_m_s"] == 0.25
+    assert report["ticks_per_cell"] == 6
+    assert report["ticks_per_m"] == 40
+    assert report["arena_width_m"] == 1.65
+    assert report["arena_length_m"] == 2.55
+    assert report["edge_travel_ticks"] == [6, 12, 18, 24]
 
 
 def test_stations_are_not_on_intersection_rows(arena):
@@ -100,3 +109,6 @@ def test_nearest_node_returns_the_clicked_node(arena):
     node = arena.nodes["N-5-9"]
     assert arena.nearest_node(node.x_m, node.y_m) == "N-5-9"
     assert node.x_m == 5 * CELL_PITCH_M
+    assert CELL_PITCH_M == 0.15
+    assert ROVER_SPEED_M_S == 0.25
+    assert TICKS_PER_M == 40

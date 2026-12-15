@@ -12,7 +12,13 @@ from planning.comparison import (
     summarise_by_planner,
     to_markdown,
 )
-from planning.maps import build_grid_arena, build_topometric_map, free_cells, node_id_for
+from planning.maps import (
+    TICKS_PER_CELL,
+    build_grid_arena,
+    build_topometric_map,
+    free_cells,
+    node_id_for,
+)
 from planning.scenarios import (
     s1_corridor_swap_with_bay,
     s6_parked_obstruction,
@@ -28,7 +34,7 @@ def test_grid_arena_matches_the_grid_cells():
     arena = build_grid_arena()
     expected = {node_id_for(cell) for cell in free_cells()}
     assert set(arena.nodes) == expected
-    assert all(edge.travel_ticks == 20 for edge in arena.edges)
+    assert all(edge.travel_ticks == TICKS_PER_CELL for edge in arena.edges)
     assert all(edge.cell_count == 1 for edge in arena.edges)
 
 

@@ -1,7 +1,7 @@
 # Team B — section 5 report (draft, awaiting Team A answers)
 
-Status date: 12 December 2026
-Branch: `feature/team-b-section-5-completion` (from `team-b`)
+Status date: 15 December 2026
+Branch: `feature/section-5-5-closure` (from `team-b`)
 Evidence level: L2 for every result below. L3 and L4 are not claimed.
 
 This text is the draft of Team B's part of section 5. Values that Team A must
@@ -20,17 +20,22 @@ Phase I implementation.
 | Fact | Value |
 | --- | --- |
 | Map version | `ants-arena-v1` |
-| Arena | 11.0 m x 17.0 m, 1.0 m cells **`[A-5.1-1]`** |
-| Axes | +X along the 11 m side, +Y along the 17 m side **`[A-5.1-1]`** |
+| Arena | 1.65 m x 2.55 m (about 1.7 m x 2.5 m), 0.15 m cells **`[A-5.1-1]`** |
+| Axes | +X along the 11-cell (1.65 m) side, +Y along the 17-cell (2.55 m) side **`[A-5.1-1]`** |
 | Walkable cells | 75 of 187 |
 | Obstacles | 112 cells |
 | Topometric nodes | 27 |
 | Topometric edges | 32 |
 | Stations | 9 **`[A-5.1-3]`** |
 | Intersections | 12 |
-| Edge travel ticks | 20, 40, 60, 80 |
+| Edge travel ticks | 6, 12, 18, 24 |
 | One node per tick | false |
-| Tick | 100 ms, 0.5 m/s, 20 ticks/m, dwell 1 tick **`[A-5.1-5]`** |
+| Tick | 100 ms, 0.25 m/s, 0.15 m cells, 6 ticks/cell, 40 ticks/m, dwell 1 tick **`[A-5.1-5]`** |
+
+The control path and the planner now both use 0.25 m/s, as the Zeroth review
+proposes. The code, tests, benchmark and comparison were re-run at this scale;
+Team A must still confirm the values in A-5.1-1 and A-5.1-5. See
+`docs/DOCUMENT_ALIGNMENT.md`.
 
 Conflict kinds and ownership:
 
@@ -79,7 +84,7 @@ Documented settings that had to change:
 
 | Reported | Implemented | Why |
 | --- | --- | --- |
-| A* horizon 200 ticks | 3 x free route + 200, minimum 200 **`[A-5.3-1]`** | a fixed 200 ticks covers 10 m of a 17 m arena |
+| A* horizon 200 ticks | 3 x free route + 200, minimum 200 **`[A-5.3-1]`** | 200 ticks covers about 5 m; waiting for other rovers can exceed a fixed 200 ticks |
 | CBS node limit 3 000 | 3 000 **`[A-5.3-2]`** | unchanged |
 | Offline limit 60 s | 60 s | S8 scaling runs use 10 s |
 
@@ -109,18 +114,18 @@ Latest run, on the machine named in the benchmark record:
 
 | Scenario | Robots | Runs | Success | p50 solve s | Fallbacks |
 | --- | --- | --- | --- | --- | --- |
-| S1 | 2 | 5 | 1.00 | 0.48 | 0 |
-| S2 | 2 | 5 | 1.00 | 0.002 | 0 |
-| S3 | 3 | 5 | 1.00 | 2.96 | 5 |
-| S4 | 6 | 5 | 1.00 | 1.83 | 5 |
+| S1 | 2 | 5 | 1.00 | 0.0520 | 0 |
+| S2 | 2 | 5 | 1.00 | 0.0008 | 0 |
+| S3 | 3 | 5 | 1.00 | 1.1758 | 5 |
+| S4 | 6 | 5 | 1.00 | 0.7911 | 5 |
 | S5 | 4 | 5 | 1.00 | 0.0002 | 0 |
-| S6 | 1 | 5 | 1.00 | 0.0015 | 0 |
+| S6 | 1 | 5 | 1.00 | 0.0005 | 0 |
 | S7 | 4 | 100 | 1.00 | 0.0003 | 0 |
-| S8-3 | 3 | 1 | 1.00 | 0.0005 | 0 |
+| S8-3 | 3 | 1 | 1.00 | 0.0006 | 0 |
 | S8-4 | 4 | 1 | 1.00 | 0.0013 | 0 |
-| S8-6 | 6 | 1 | 1.00 | 0.19 | 0 |
-| S8-8 | 8 | 1 | 1.00 | 1.05 | 0 |
-| S8-10 | 10 | 1 | 1.00 | 1.73 | 1 |
+| S8-6 | 6 | 1 | 1.00 | 0.1173 | 0 |
+| S8-8 | 8 | 1 | 1.00 | 0.8294 | 0 |
+| S8-10 | 10 | 1 | 1.00 | 1.3357 | 1 |
 
 Limits of these numbers:
 
@@ -149,20 +154,20 @@ S8 at 3/4/6/8/10 rovers):
 
 | Planner | Map | Success | 95% CI | p50 s | p95 s | Expansions med/p95 | Fallbacks |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| independent A* | topometric | 0.59 | 0.51-0.67 | 0.0003 | 0.0011 | 22 / 126 | 0 |
-| prioritised | topometric | 1.00 | 0.97-1.00 | 0.0009 | 0.0079 | 0 / 0 | 135 |
-| topometric CBS | topometric | 1.00 | 0.97-1.00 | 0.0004 | 2.03 | 32 / 502 008 | 11 |
-| grid CBS | grid | 1.00 | 0.97-1.00 | 0.0013 | 1.45 | 130 / 305 713 | 11 |
+| independent A* | topometric | 0.59 | 0.51-0.67 | 0.0002 | 0.0005 | 22 / 126 | 0 |
+| prioritised | topometric | 1.00 | 0.97-1.00 | 0.0005 | 0.0030 | 0 / 0 | 135 |
+| topometric CBS | topometric | 1.00 | 0.97-1.00 | 0.0003 | 0.9143 | 32 / 152 908 | 11 |
+| grid CBS | grid | 1.00 | 0.97-1.00 | 0.0010 | 0.4405 | 130 / 42 912 | 6 |
 
 A run counts as a success only when every rover has a route **and** no vertex
 or edge conflict remains. Independent A* found a route for every rover in every
 run, but 55 of its 135 runs left a vertex or edge conflict, so it is not a safe
 planner. The three coordinated planners solved all 135 instances; the
-prioritised planner always reported `fallback_used`, and CBS used the fallback
-on 11 runs.
+prioritised planner always reported `fallback_used`, topometric CBS used the
+fallback on 11 runs, and grid CBS on 6 runs.
 
-Neither map is faster in every case. Topometric CBS is slower than grid CBS on
-S1 (0.50 s against 1.15 s) and faster on S3 (3.27 s against 0.17 s). One wide
+Neither map is faster in every case. Topometric CBS is faster than grid CBS on
+S1 (0.050 s against 0.171 s) and slower on S3 (1.068 s against 0.030 s). One wide
 graph edge is one search step, but it also hides the intermediate cells that a
 conflict can occur in, so the comparison does not show one map as better.
 
@@ -187,6 +192,7 @@ event feed. It does not send wheel commands.
 | Operator actions | hold, resume, clear fault, ESTOP and ESTOP reset over HTTP |
 | Access control | optional token in `ANTS_DASHBOARD_TOKEN`; writes and WebSocket need it **`[A-5.5-3]`** |
 | Live rover data | not connected; the feed spec is missing **`[A-5.5-1]`** |
+| Replay view | `/api/replay` and the Replay panel: rover tracks, time slider, events at the chosen frame (simulation only) |
 | Frontend automated tests | not present |
 | Deployment | not done |
 
@@ -199,7 +205,7 @@ wheel-command path.
 | --- | --- | --- |
 | L0 | designed | section 5 design and contracts |
 | L1 | implemented | `planning/`, `backend/app/`, `frontend/` |
-| L2 | simulation-tested | 203 Python tests, S1–S8 benchmark, dashboard API tests |
+| L2 | simulation-tested | 385 Python tests, S1–S8 benchmark, dashboard API tests, replay test |
 | L3 | HIL-tested | none **`[A-5.4-3]`** |
 | L4 | physically tested | none |
 

@@ -10,18 +10,19 @@ every assumption explicitly. The counts are asserted by the tests:
 
 Layout assumptions (must be confirmed by both teams before integration):
 
-- Cell pitch 1.0 m, arena 11.0 m x 17.0 m, origin at one arena corner.
-- +X along the long side is NOT used: +X runs along the 11 m side and +Y along
-  the 17 m side, matching the node coordinates produced here.
+- Cell pitch 0.15 m, arena 1.65 m x 2.55 m (about 1.7 m x 2.5 m), origin at
+  one arena corner, as the Zeroth review proposes.
+- +X along the long side is NOT used: +X runs along the 11-cell (1.65 m) side
+  and +Y along the 17-cell (2.55 m) side, matching the node coordinates here.
 - Three vertical aisles at x = 1, 5, 9 (full 0..16 length) and four horizontal
   cross aisles at y = 1, 5, 9, 13 spanning x = 1..9.
 - Topometric nodes are corridor ends, aisle intersections and nine station
   cells. All other free cells are ordinary corridor cells.
 
-Tick semantics: one tick is 100 ms and a rover travels at 0.5 m/s, so one
-1.0 m cell costs 20 ticks. An edge travel time is therefore
-``cells * TICKS_PER_M`` and differs from edge to edge. Do not assume that one
-node equals one tick.
+Tick semantics: one tick is 100 ms and a rover travels at 0.25 m/s, so one
+0.15 m cell costs 6 ticks (0.15 m / 0.25 m/s = 0.6 s). An edge travel time is
+therefore ``cells * TICKS_PER_CELL`` and differs from edge to edge. Do not
+assume that one node equals one tick.
 """
 
 from dataclasses import dataclass
@@ -30,13 +31,14 @@ import heapq
 
 MAP_VERSION = "ants-arena-v1"
 
-CELL_PITCH_M = 1.0
+CELL_PITCH_M = 0.15  # Zeroth review: about 0.15 m cells
 GRID_COLS = 11
 GRID_ROWS = 17
 
 TICK_MS = 100
-ROVER_SPEED_M_S = 0.5
-TICKS_PER_M = 20  # 0.5 m/s at 100 ms per tick
+ROVER_SPEED_M_S = 0.25  # Zeroth review: speed limit about 0.25 m/s
+TICKS_PER_M = 40  # 0.25 m/s at 100 ms per tick
+TICKS_PER_CELL = 6  # 0.15 m / 0.25 m/s = 0.6 s at 100 ms per tick
 DWELL_TICKS = 1
 
 VERTICAL_AISLES = (1, 5, 9)
@@ -175,7 +177,7 @@ def build_grid_arena():
     """Present the 75-cell grid as a graph the planners can search.
 
     Every free cell is a node, every adjacent pair is a one-cell edge of
-    ``TICKS_PER_M`` ticks, and every edge has its own exclusive zone. The
+    ``TICKS_PER_CELL`` ticks, and every edge has its own exclusive zone. The
     planner code then runs unchanged on the grid and on the topometric graph,
     which is what the section 5.4 planner comparison needs. The node ids are
     the same ``N-x-y`` ids, so one scenario drives both maps.
@@ -208,13 +210,13 @@ def build_grid_arena():
                 Edge(
                     a=a,
                     b=b,
-                    travel_ticks=TICKS_PER_M,
+                    travel_ticks=TICKS_PER_CELL,
                     zone_id=zone_id,
                     cell_count=1,
                 )
             )
-            adjacency[a].append((b, TICKS_PER_M, zone_id))
-            adjacency[b].append((a, TICKS_PER_M, zone_id))
+            adjacency[a].append((b, TICKS_PER_CELL, zone_id))
+            adjacency[b].append((a, TICKS_PER_CELL, zone_id))
 
     for node_id in adjacency:
         adjacency[node_id].sort()
@@ -309,6 +311,9 @@ class ArenaMap:
         return {
             "map_version": self.map_version,
             "tick_ms": TICK_MS,
+            "cell_pitch_m": CELL_PITCH_M,
+            "rover_speed_m_s": ROVER_SPEED_M_S,
+            "ticks_per_cell": TICKS_PER_CELL,
             "ticks_per_m": TICKS_PER_M,
             "dwell_ticks": DWELL_TICKS,
             "nodes": [n.as_dict() for n in sorted(self.nodes.values(), key=lambda n: n.node_id)],
@@ -404,7 +409,7 @@ def build_topometric_map():
                     Edge(
                         a=node_id_for(cell),
                         b=node_id_for(neighbour),
-                        travel_ticks=TICKS_PER_M,
+                        travel_ticks=TICKS_PER_CELL,
                         zone_id=_zone_for_cell(cell, cells),
                         cell_count=1,
                     )
@@ -421,7 +426,7 @@ def build_topometric_map():
                 Edge(
                     a=node_id_for(cell),
                     b=node_id_for(end),
-                    travel_ticks=len(path) * TICKS_PER_M,
+                    travel_ticks=len(path) * TICKS_PER_CELL,
                     zone_id=_zone_for_cell(cell, cells),
                     cell_count=len(path),
                 )
@@ -470,8 +475,13 @@ def verification_report():
         "topometric_intersections": len(arena.intersections),
         "isolated_nodes": sorted(n for n, d in degrees.items() if d == 0),
         "edge_travel_ticks": travel_times,
-        "one_node_per_tick": travel_times == [TICKS_PER_M],
+        "one_node_per_tick": travel_times == [TICKS_PER_CELL],
         "tick_ms": TICK_MS,
+        "cell_pitch_m": CELL_PITCH_M,
+        "arena_width_m": round(GRID_COLS * CELL_PITCH_M, 3),
+        "arena_length_m": round(GRID_ROWS * CELL_PITCH_M, 3),
+        "rover_speed_m_s": ROVER_SPEED_M_S,
+        "ticks_per_cell": TICKS_PER_CELL,
         "ticks_per_m": TICKS_PER_M,
         "dwell_ticks": DWELL_TICKS,
     }

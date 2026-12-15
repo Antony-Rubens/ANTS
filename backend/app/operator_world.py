@@ -29,6 +29,8 @@ from planning.maps import (
 )
 from planning.scenarios import s1_corridor_swap_with_bay, s6_parked_obstruction
 
+from .replay import ReplayRecorder
+
 POSE_VALID = "VALID"
 POSE_DEGRADED = "DEGRADED"
 POSE_STALE = "STALE"
@@ -76,6 +78,8 @@ class OperatorWorld:
         self.planner_status = {"status": "IDLE", "reason": "", "at_tick": 0}
         self.events = []
         self._task_counter = 0
+        self.replay = ReplayRecorder()
+        self._event_mark = 0
 
         self._add_rover("r1", "N-1-0", battery=92.0)
         self._add_rover("r2", "N-9-16", battery=78.0)
@@ -311,6 +315,7 @@ class OperatorWorld:
             rover["hold_reason"] = reason
             rover["_hold_tick"] = self.tick
             self._event("HOLD", f"{robot_id}: {reason}")
+            self._capture()
             return rover["state"]
 
     def resume(self, robot_id):
@@ -332,6 +337,7 @@ class OperatorWorld:
                 "MOVING" if plan else ("READY" if rover["task_id"] else "IDLE")
             )
             self._event("RESUME", robot_id)
+            self._capture()
             return rover["state"]
 
     def clear_fault(self, robot_id):
@@ -345,6 +351,7 @@ class OperatorWorld:
             rover["safety_state"] = SAFETY_NOMINAL
             rover["state"] = "READY" if rover["task_id"] else "IDLE"
             self._event("FAULT_CLEARED", robot_id)
+            self._capture()
             return rover["state"]
 
     def estop(self, robot_id=None):
@@ -361,6 +368,7 @@ class OperatorWorld:
                 rover["safety_state"] = SAFETY_ESTOP
                 rover["_estop_tick"] = self.tick
                 self._event("ESTOP", target)
+            self._capture()
             return targets
 
     def reset_estop(self, robot_id=None):
@@ -385,6 +393,7 @@ class OperatorWorld:
                 )
                 cleared.append(target)
                 self._event("ESTOP_RESET", target)
+            self._capture()
             return cleared
 
     def _rover(self, robot_id):
@@ -459,6 +468,8 @@ class OperatorWorld:
             # so the completed task's rover can take the next task.
             if any(task["state"] == TASK_QUEUED for task in self.tasks):
                 self.replan()
+
+            self._capture()
 
     def _finish_plan(self, robot_id, plan):
         rover = self.rovers[robot_id]
@@ -586,6 +597,19 @@ class OperatorWorld:
     def _event(self, kind, detail):
         self.events.append({"tick": self.tick, "kind": kind, "detail": detail})
         del self.events[:-200]
+
+    def _capture(self):
+        """Store one replay frame; events since the last frame go with it."""
+
+        self.replay.record(
+            tick=self.tick,
+            clock_s=self.tick * TICK_MS / 1000.0,
+            rovers=self.rovers,
+            tasks=self.tasks,
+            events=self.events[self._event_mark:],
+            reservations=self.reservations(),
+        )
+        self._event_mark = len(self.events)
 
     def snapshot(self):
         with self.lock:
