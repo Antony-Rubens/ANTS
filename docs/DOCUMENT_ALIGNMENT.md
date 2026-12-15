@@ -20,7 +20,7 @@ Check command:
 .venv/Scripts/python -m pytest backend/tests planning/tests perception/tests execution/tests -q
 ```
 
-Result on this branch: 382 passed, 1 warning (Starlette/httpx deprecation).
+Result on this branch: 385 passed, 1 warning (Starlette/httpx deprecation).
 Frontend: `npm run build` passes.
 
 ---
@@ -52,7 +52,7 @@ Frontend: `npm run build` passes.
 
 | Item | Document asks for | Where it is | State |
 | --- | --- | --- | --- |
-| 5.1 Re-run and record tests | Command, commit, count, runtime | `docs/TEAM_B_VERIFICATION.md`; this branch: 382 passed | done |
+| 5.1 Re-run and record tests | Command, commit, count, runtime | `docs/TEAM_B_VERIFICATION.md`; this branch: 385 passed | done |
 | 5.1 Map counts | 27 nodes / 32 edges, 75 grid nodes from 11 x 17 cells | `planning/verify_maps.py`, `planning/tests/test_maps.py` | done |
 | 5.1 Planner labels | Hungarian, ST-A*, CBS, prioritised, conflict checker, viewer | `planning/`, dashboard arena view | done |
 | 5.1 Edge tick semantics | Weighted edges, not one node per tick | `planning/maps.py`, verifier prints `one node per tick: False` | done |
@@ -91,19 +91,21 @@ Values in this table are on the "Risks and decisions" slide of
 | Proposal | Value in the PDF | Code now | State |
 | --- | --- | --- | --- |
 | Rover speed limit | About 0.25 m/s for 150 RPM motors | `execution/authority.py`, `execution/supervisor.py`, `perception/frames.py` all default to 0.25 m/s | aligned |
-| Planner speed for edge ticks | Not stated; map was built in 1 m cells | `planning/maps.py` uses 0.5 m/s (20 ticks per metre) | open (A-5.1-5) |
-| Arena scale | Rescale to about 0.15 m cells for a 2.5 x 1.7 m arena | Map stays 11 x 17 cells at 1.0 m pitch = 11 x 17 m | open (A-5.1-1) |
-| UDP ports | 5006 rover, 5005 laptop (proposed) | `protocol/network.py`: `ROVER_PORT = 5006`, `LAPTOP_PORT = 5005`; backend and demo default to 5005; HIL mock rovers use a free reply port; no ESP32 listener yet | software aligned; firmware open |
+| Planner speed for edge ticks | Not stated; map was built in 1 m cells | `planning/maps.py` uses 0.25 m/s (40 ticks per metre) | aligned to the review proposal (A-5.1-5 sign-off pending) |
+| Arena scale | Rescale to about 0.15 m cells for a 2.5 x 1.7 m arena | Map is 11 x 17 cells at 0.15 m pitch = 1.65 m x 2.55 m | aligned to the review proposal (A-5.1-1 sign-off pending) |
+| Command and telemetry rates | Commands about 20/s, telemetry 10/s | `DemoRunner.REFRESH_INTERVAL = 0.05`; `LiveSession.DEFAULT_TICK_S = 0.05`; HIL telemetry interval 0.1 s | aligned |
+| UDP ports | 5006 rover, 5005 laptop (proposed) | `protocol/network.py`: `ROVER_PORT = 5006`, `LAPTOP_PORT = 5005`; backend and demo default to 5005; HIL mock rovers bind 5006 on loopback; no ESP32 listener yet | software aligned; firmware open |
 | Boot ID rule | Rover counter that only increases (proposed) | `MockRover.reboot` gives a new boot ID; `CommandAuthority` rejects unknown boot IDs | done (mock only) |
 | Laptop restart and sequence resume | Joint decision open | Sequence freshness has rollover handling in `execution/authority.py` | open |
-| Lease and watchdog | Provisional | 150 ms lease, 300 ms watchdog in `execution/authority.py` | provisional, as the documents ask |
+| Lease and watchdog | Provisional | 150 ms lease, 300 ms watchdog in `execution/authority.py`, enforced by the HIL mock rovers on the supervised demo path | provisional, as the documents ask |
 | Link loss | Rovers stop safely if the link drops | Lease rule stops the mock rover; real watchdog needs firmware | software done |
 
-Note on the two map numbers: 11 cells x 0.15 m = 1.65 m and 17 cells x 0.15 m
-= 2.55 m. That is close to the 1.7 x 2.5 m arena on the slide. If Team A
-confirms 0.15 m cells and 0.25 m/s, the planner needs 6 ticks per cell
-(0.15 m / 0.25 m/s = 0.6 s at 100 ms per tick) instead of 20. The change touches
-edge weights, horizon, benchmarks and reports, so it waits on the answer.
+Map numbers now in the code: 11 cells x 0.15 m = 1.65 m and 17 cells x 0.15 m
+= 2.55 m, close to the 1.7 x 2.5 m arena on the slide. At 0.25 m/s one 0.15 m
+cell costs 6 ticks (0.6 s at 100 ms per tick), so edge weights are 6, 12, 18 and
+24 ticks. The tests, benchmark and planner comparison were re-run on 15 December
+2026. Team A must still sign off the physical arena size, cell pitch and speed
+in `docs/SIGNOFF_CHECKLIST.md` section 3.
 
 ## 4. What the review can and cannot see
 

@@ -80,22 +80,23 @@ This page records the proposal and what the code does now.
 | Item | Zeroth review proposal | Code now | Action to close |
 | --- | --- | --- | --- |
 | Rover speed limit | About 0.25 m/s for 150 RPM motors | 0.25 m/s in `execution/authority.py`, `execution/supervisor.py` and `perception/frames.py` | Confirm 0.25 m/s, or give the measured value |
-| Planner edge timing | Map built in 1 m cells | 0.5 m/s, 20 ticks per metre in `planning/maps.py` | Confirm speed and tick, or accept the change and re-run the benchmarks |
-| Arena and cell pitch | About 0.15 m cells for a 2.5 x 1.7 m arena | 11 x 17 cells at 1.0 m pitch = 11 x 17 m in `planning/maps.py` | Confirm arena size and cell pitch (A-5.1-1, A-5.1-5) |
-| UDP ports | 5006 rover, 5005 laptop (proposed) | `protocol/network.py`: `ROVER_PORT = 5006`, `LAPTOP_PORT = 5005`; backend and demo use 5005; HIL mock rovers use a free reply port | Confirm both ports; the ESP32 firmware must listen on 5006 |
+| Planner edge timing | Map built in 1 m cells | 0.25 m/s, 6 ticks per 0.15 m cell, 40 ticks per metre in `planning/maps.py` | Confirm speed and tick (benchmarks were re-run on 15 December 2026) |
+| Arena and cell pitch | About 0.15 m cells for a 2.5 x 1.7 m arena | 11 x 17 cells at 0.15 m pitch = 1.65 x 2.55 m in `planning/maps.py` | Confirm arena size and cell pitch (A-5.1-1, A-5.1-5) |
+| Command rate | About 20 commands a second | `DemoRunner.REFRESH_INTERVAL = 0.05`; `LiveSession.DEFAULT_TICK_S = 0.05`; telemetry 0.1 s | Confirm the rates |
+| UDP ports | 5006 rover, 5005 laptop (proposed) | `protocol/network.py`: `ROVER_PORT = 5006`, `LAPTOP_PORT = 5005`; backend and demo use 5005; HIL mock rovers bind 5006 on loopback | Confirm both ports; the ESP32 firmware must listen on 5006 |
 | Boot ID rule | Rover counter that only increases (proposed) | Mock rover gives a new boot ID on reboot; authority rejects unknown boot IDs | Confirm the counter rule for the ESP32 |
 
-If the arena is 2.5 x 1.7 m with about 0.15 m cells, one cell at 0.25 m/s
-takes 0.6 s, which is 6 ticks at 100 ms per tick. Today one cell costs 20
-ticks. Changing this value changes edge weights, the A* horizon, the benchmark
-numbers and the report tables, so it must be one agreed change.
+The arena is now 1.65 x 2.55 m with 0.15 m cells. At 0.25 m/s one cell takes
+0.6 s, which is 6 ticks at 100 ms per tick. Edge weights are now 6, 12, 18 and
+24 ticks, and the benchmark and report tables were re-run for this scale.
+Team A must still confirm these values in writing.
 
 Questions for the review:
 
-1. Is the arena 2.5 x 1.7 m with about 0.15 m cells, or 11 x 17 m with 1 m
-   cells?
+1. Is the arena 1.65 x 2.55 m with 0.15 m cells, or another measured size?
 2. Is the rover speed limit 0.25 m/s, and does the planner use the same value?
-3. Is the UDP port plan 5006 on the rover and 5005 on the laptop final?
+3. Is the command rate 20 per second with 10 telemetry messages per second?
+4. Is the UDP port plan 5006 on the rover and 5005 on the laptop final?
 
 Sign-off: values agreed by __________ (Team A) and __________ (Team B),
 date __________. Then update `planning/maps.py`, `config/team_b_settings.json`

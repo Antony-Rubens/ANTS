@@ -1,8 +1,8 @@
 # Team B — inputs needed from Team A (section 5, 5.1–5.5)
 
-Status date: 12 December 2026
+Status date: 15 December 2026
 Owner: Team B (mancity142)
-Basis: `team-b` plus `feature/section-5-5-closure`; 382 tests pass; frontend build passes.
+Basis: `team-b` plus `feature/section-5-5-closure`; 385 tests pass; frontend build passes.
 
 Every item has an ID. Team A can answer each ID in the "Answer" line and add a
 link or file. Team B marks an item **closed** only when the evidence is in the
@@ -41,19 +41,22 @@ code is in `main` or `team-b`. These answers turn the rebuild into an agreed
 map.
 
 ### A-5.1-1 — Arena geometry sign-off
-Question: Is the arena 11.0 m x 17.0 m with a 1.0 m cell pitch, and is the
-origin at a corner with +X along the 11 m side and +Y along the 17 m side?
-Note: the Zeroth review proposes about 0.15 m cells for a 2.5 x 1.7 m arena.
-Confirm which value is correct.
+Question: Is the arena 1.65 m x 2.55 m (about 1.7 m x 2.5 m) with a 0.15 m
+cell pitch, and is the origin at a corner with +X along the 11-cell (1.65 m)
+side and +Y along the 17-cell (2.55 m) side?
+Note: the code now uses the Zeroth review proposal of 0.15 m cells and
+0.25 m/s. Confirm the measured arena size and cell pitch.
 Also: what is the allowed error in metres for each measured dimension?
 Why: every node coordinate, edge length and tick cost depends on this.
 Answer:
 Owner: Date: Evidence:
 
 ### A-5.1-2 — Walkable cell layout
-Question: Confirm three vertical aisles at x = 1, 5, 9 (full 17 m) and four
-cross aisles at y = 1, 5, 9, 13 (x = 1..9), which gives 75 free cells out of
-187. Are there any other free cells, doors, gaps or blocked cells?
+Question: Confirm three vertical aisles at cell x = 1, 5, 9 (full 17 cells)
+and four cross aisles at cell y = 1, 5, 9, 13 (x = 1..9), which gives 75 free
+cells out of 187. At 0.15 m per cell the aisles are at 0.15 m, 0.75 m and
+1.35 m across a 1.65 m width. Are there any other free cells, doors, gaps or
+blocked cells?
 Why: 75 grid nodes and 112 obstacles are asserted by the tests.
 Answer:
 Owner: Date: Evidence:
@@ -76,11 +79,11 @@ Answer:
 Owner: Date: Evidence:
 
 ### A-5.1-5 — Tick and speed constants
-Question: Confirm tick = 100 ms, rover speed = 0.5 m/s, so 1 m = 20 ticks,
-Note: the Zeroth review proposes about 0.25 m/s. The control path now uses
-0.25 m/s; the planner still uses 0.5 m/s. Confirm which value the planner uses,
-edge time = cells x 20 ticks, DWELL = 1 tick, and that one node is **not** one
-tick. If a rover's real speed differs, give the measured value per rover.
+Question: Confirm tick = 100 ms, rover speed = 0.25 m/s, so 1 m = 40 ticks and
+one 0.15 m cell = 6 ticks. The control path and planner now both use 0.25 m/s.
+Confirm the speed, edge time = cells x 6 ticks, DWELL = 1 tick, and that one
+node is **not** one tick. If a rover's real speed differs, give the measured
+value per rover.
 Why: edge weights, horizon and makespan estimates all use these numbers.
 Answer:
 Owner: Date: Evidence:
@@ -178,8 +181,8 @@ Owner: Date: Evidence:
 Question: Do you accept an adaptive horizon of 3 x the free-space route + 200
 ticks, with a minimum of 200 ticks? If not, give the required fixed horizon or
 the worst-case route in metres.
-Team B changed this because a fixed 200-tick horizon covers only 10 m of a
-17 m arena and returns `NO_PATH` for reachable stations.
+Team B kept the adaptive horizon because a fixed 200-tick horizon covers about
+5 m at 0.25 m/s and waiting for other rovers can exceed 200 ticks.
 Why: the reported setting cannot be used as written.
 Answer:
 Owner: Date: Evidence:
