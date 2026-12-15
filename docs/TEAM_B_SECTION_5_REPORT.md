@@ -1,7 +1,7 @@
 # Team B — section 5 report (draft, awaiting Team A answers)
 
-Status date: 12 December 2026
-Branch: `feature/team-b-section-5-completion` (from `team-b`)
+Status date: 15 December 2026
+Branch: `feature/section-5-5-closure` (from `team-b`)
 Evidence level: L2 for every result below. L3 and L4 are not claimed.
 
 This text is the draft of Team B's part of section 5. Values that Team A must
@@ -31,6 +31,10 @@ Phase I implementation.
 | Edge travel ticks | 20, 40, 60, 80 |
 | One node per tick | false |
 | Tick | 100 ms, 0.5 m/s, 20 ticks/m, dwell 1 tick **`[A-5.1-5]`** |
+
+The control path speed limit is 0.25 m/s, as the Zeroth review proposes. The
+planner still times edges at 0.5 m/s, so this value waits on A-5.1-5. See
+`docs/DOCUMENT_ALIGNMENT.md`.
 
 Conflict kinds and ownership:
 
@@ -187,6 +191,7 @@ event feed. It does not send wheel commands.
 | Operator actions | hold, resume, clear fault, ESTOP and ESTOP reset over HTTP |
 | Access control | optional token in `ANTS_DASHBOARD_TOKEN`; writes and WebSocket need it **`[A-5.5-3]`** |
 | Live rover data | not connected; the feed spec is missing **`[A-5.5-1]`** |
+| Replay view | `/api/replay` and the Replay panel: rover tracks, time slider, events at the chosen frame (simulation only) |
 | Frontend automated tests | not present |
 | Deployment | not done |
 
@@ -199,7 +204,7 @@ wheel-command path.
 | --- | --- | --- |
 | L0 | designed | section 5 design and contracts |
 | L1 | implemented | `planning/`, `backend/app/`, `frontend/` |
-| L2 | simulation-tested | 203 Python tests, S1–S8 benchmark, dashboard API tests |
+| L2 | simulation-tested | 382 Python tests, S1–S8 benchmark, dashboard API tests, replay test |
 | L3 | HIL-tested | none **`[A-5.4-3]`** |
 | L4 | physically tested | none |
 

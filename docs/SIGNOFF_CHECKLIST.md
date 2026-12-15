@@ -70,3 +70,33 @@ Questions for the review:
 Sign-off: zone list agreed by __________ (Team A) and __________ (Team B),
 date __________. Then set `"status": "agreed"` in `config/arena_zones.json`
 and add the names to `"agreed_by"`.
+
+## 3. Speed limit, arena scale and UDP ports
+
+These three values are proposals on the "Risks and decisions" slide of the
+Zeroth review (`ANTS Zeroth Review - Team 6.pdf`). They are not frozen yet.
+This page records the proposal and what the code does now.
+
+| Item | Zeroth review proposal | Code now | Action to close |
+| --- | --- | --- | --- |
+| Rover speed limit | About 0.25 m/s for 150 RPM motors | 0.25 m/s in `execution/authority.py`, `execution/supervisor.py` and `perception/frames.py` | Confirm 0.25 m/s, or give the measured value |
+| Planner edge timing | Map built in 1 m cells | 0.5 m/s, 20 ticks per metre in `planning/maps.py` | Confirm speed and tick, or accept the change and re-run the benchmarks |
+| Arena and cell pitch | About 0.15 m cells for a 2.5 x 1.7 m arena | 11 x 17 cells at 1.0 m pitch = 11 x 17 m in `planning/maps.py` | Confirm arena size and cell pitch (A-5.1-1, A-5.1-5) |
+| UDP ports | 5006 rover, 5005 laptop (proposed) | `protocol/network.py`: `ROVER_PORT = 5006`, `LAPTOP_PORT = 5005`; backend and demo use 5005; HIL mock rovers use a free reply port | Confirm both ports; the ESP32 firmware must listen on 5006 |
+| Boot ID rule | Rover counter that only increases (proposed) | Mock rover gives a new boot ID on reboot; authority rejects unknown boot IDs | Confirm the counter rule for the ESP32 |
+
+If the arena is 2.5 x 1.7 m with about 0.15 m cells, one cell at 0.25 m/s
+takes 0.6 s, which is 6 ticks at 100 ms per tick. Today one cell costs 20
+ticks. Changing this value changes edge weights, the A* horizon, the benchmark
+numbers and the report tables, so it must be one agreed change.
+
+Questions for the review:
+
+1. Is the arena 2.5 x 1.7 m with about 0.15 m cells, or 11 x 17 m with 1 m
+   cells?
+2. Is the rover speed limit 0.25 m/s, and does the planner use the same value?
+3. Is the UDP port plan 5006 on the rover and 5005 on the laptop final?
+
+Sign-off: values agreed by __________ (Team A) and __________ (Team B),
+date __________. Then update `planning/maps.py`, `config/team_b_settings.json`
+and `docs/DOCUMENT_ALIGNMENT.md`, and re-run the tests and benchmarks.

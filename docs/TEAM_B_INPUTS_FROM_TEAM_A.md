@@ -2,7 +2,7 @@
 
 Status date: 12 December 2026
 Owner: Team B (mancity142)
-Basis: `team-b` at `295c85f`; tests 160 passed; frontend build passes.
+Basis: `team-b` plus `feature/section-5-5-closure`; 382 tests pass; frontend build passes.
 
 Every item has an ID. Team A can answer each ID in the "Answer" line and add a
 link or file. Team B marks an item **closed** only when the evidence is in the
@@ -43,6 +43,8 @@ map.
 ### A-5.1-1 — Arena geometry sign-off
 Question: Is the arena 11.0 m x 17.0 m with a 1.0 m cell pitch, and is the
 origin at a corner with +X along the 11 m side and +Y along the 17 m side?
+Note: the Zeroth review proposes about 0.15 m cells for a 2.5 x 1.7 m arena.
+Confirm which value is correct.
 Also: what is the allowed error in metres for each measured dimension?
 Why: every node coordinate, edge length and tick cost depends on this.
 Answer:
@@ -75,6 +77,8 @@ Owner: Date: Evidence:
 
 ### A-5.1-5 — Tick and speed constants
 Question: Confirm tick = 100 ms, rover speed = 0.5 m/s, so 1 m = 20 ticks,
+Note: the Zeroth review proposes about 0.25 m/s. The control path now uses
+0.25 m/s; the planner still uses 0.5 m/s. Confirm which value the planner uses,
 edge time = cells x 20 ticks, DWELL = 1 tick, and that one node is **not** one
 tick. If a rover's real speed differs, give the measured value per rover.
 Why: edge weights, horizon and makespan estimates all use these numbers.
