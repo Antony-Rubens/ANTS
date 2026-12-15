@@ -37,11 +37,11 @@ from .st_a_star import (
 
 CBS_NODE_LIMIT = 3000
 OFFLINE_TIME_LIMIT_S = 60.0
-# The plan reports a 200-tick A* horizon. One cell costs 20 ticks, so 200 ticks
-# only covers 10 m of a 17 m arena and tests show it cannot reach several
-# stations. The planner therefore uses a length-aware horizon: 3 x the
-# free-space route plus 200 ticks, with 200 ticks as the minimum. This
-# deviation is recorded in docs/TEAM_B_VERIFICATION.md.
+# The plan reports a 200-tick A* horizon. One 0.15 m cell costs 6 ticks at
+# 0.25 m/s, so 200 ticks covers about 5 m (the arena is 2.55 m long), but a
+# crowded route can wait longer. The planner therefore uses a length-aware
+# horizon: 3 x the free-space route plus 200 ticks, with 200 ticks as the
+# minimum. This deviation is recorded in docs/TEAM_B_VERIFICATION.md.
 REPORTED_A_STAR_HORIZON_TICKS = 200
 A_STAR_HORIZON_TICKS = None
 DWELL_TICKS = 1

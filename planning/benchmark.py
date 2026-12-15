@@ -184,6 +184,8 @@ def to_markdown(benchmark):
         "## Map facts under test",
         "",
         f"- map_version: `{arena['map_version']}`",
+        f"- arena: {arena['arena_width_m']} m x {arena['arena_length_m']} m, {arena['cell_pitch_m']} m cells",
+        f"- rover speed: {arena['rover_speed_m_s']} m/s, {arena['ticks_per_cell']} ticks per cell, {arena['ticks_per_m']} ticks per metre",
         f"- grid nodes: {arena['grid_nodes']} (obstacles {arena['grid_obstacles']} of {arena['grid_cells_total']} cells)",
         f"- topometric nodes/edges: {arena['topometric_nodes']} / {arena['topometric_edges']}",
         f"- edge travel times in ticks: {arena['edge_travel_ticks']} (one node per tick: {arena['one_node_per_tick']})",

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from backend.app.dashboard_api import create_app
+from planning.maps import CELL_PITCH_M
 from backend.app.operator_world import (
     POSE_DEGRADED,
     POSE_STALE,
@@ -58,8 +59,8 @@ def test_state_snapshot_shape(client):
 def test_state_uses_the_shared_world_frame(client):
     arena = client.get("/api/state").json()["arena"]
     node = next(n for n in arena["nodes"] if n["node_id"] == "N-5-9")
-    assert node["x_m"] == 5.0
-    assert node["y_m"] == 9.0
+    assert node["x_m"] == pytest.approx(5 * CELL_PITCH_M)
+    assert node["y_m"] == pytest.approx(9 * CELL_PITCH_M)
 
 
 def test_submit_task_assigns_a_rover(client):

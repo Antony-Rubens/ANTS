@@ -34,6 +34,10 @@ def main(argv=None):
     print(f"edge travel ticks:        {report['edge_travel_ticks']}")
     print(f"one node per tick:        {report['one_node_per_tick']}")
     print(f"tick length:              {report['tick_ms']} ms")
+    print(f"cell pitch:               {report['cell_pitch_m']} m")
+    print(f"arena size:               {report['arena_width_m']} m x {report['arena_length_m']} m")
+    print(f"rover speed:              {report['rover_speed_m_s']} m/s")
+    print(f"ticks per cell:           {report['ticks_per_cell']}")
     print(f"ticks per metre:          {report['ticks_per_m']}")
     print(f"dwell ticks:              {report['dwell_ticks']}")
 

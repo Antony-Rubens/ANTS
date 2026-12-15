@@ -9,6 +9,7 @@ from planning.benchmark import (
     to_markdown,
     wilson_interval,
 )
+from planning.maps import TICKS_PER_CELL
 from planning.scenarios import (
     all_scenarios,
     s1_corridor_swap_with_bay,
@@ -53,7 +54,7 @@ def test_s2_is_feasible_only_by_retreating_or_serialising():
     run = run_scenario_once(s2_swap_without_bay(), time_limit_s=30)
     assert run["status"] in {"SUCCESS", "NO_PATH", "TIMEOUT"}
     if run["status"] == "SUCCESS":
-        assert run["makespan_ticks"] > 60
+        assert run["makespan_ticks"] > 3 * TICKS_PER_CELL
 
 
 def test_s5_never_stacks_two_rovers_on_the_station():
@@ -121,7 +122,13 @@ def test_summary_and_markdown_are_generated():
                 "grid_cells_total": 187,
                 "topometric_nodes": 27,
                 "topometric_edges": 32,
-                "edge_travel_ticks": [20, 40],
+                "arena_width_m": 1.65,
+                "arena_length_m": 2.55,
+                "cell_pitch_m": 0.15,
+                "rover_speed_m_s": 0.25,
+                "ticks_per_cell": 6,
+                "ticks_per_m": 40,
+                "edge_travel_ticks": [6, 12],
                 "one_node_per_tick": False,
             },
             "runs": runs,

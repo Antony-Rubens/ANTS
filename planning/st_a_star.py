@@ -22,8 +22,9 @@ import heapq
 from .maps import MapError
 from .plans import INVALID_INPUT, NO_PATH, SUCCESS
 
-# Reported project setting. The effective horizon adapts upwards because one
-# cell costs 20 ticks, so 200 ticks only covers 10 m of the 17 m arena.
+# Reported project setting. The effective horizon adapts upwards because
+# waiting for other rovers can exceed 200 ticks. One 0.15 m cell costs 6 ticks
+# at 0.25 m/s, so 200 ticks covers about 5 m (the arena is 2.55 m long).
 REPORTED_HORIZON_TICKS = 200
 MIN_HORIZON_TICKS = 200
 HORIZON_SLACK_TICKS = 200

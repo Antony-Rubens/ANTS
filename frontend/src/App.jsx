@@ -99,8 +99,9 @@ function ArenaView({ state, selectedRobot, onSelect }) {
   if (!arena) return <div className="panel arena-placeholder">Waiting for map data…</div>;
 
   const rows = arena.rows;
+  const pitch = arena.cell_pitch_m || 1;
   const nodesById = Object.fromEntries(arena.nodes.map((node) => [node.node_id, node]));
-  const toScreen = (node) => [node.x_m, rows - node.y_m];
+  const toScreen = (node) => [node.x_m / pitch, rows - node.y_m / pitch];
   const zoneLabels = new Map();
   for (const edge of arena.edges) {
     if (!zoneLabels.has(edge.zone_id)) zoneLabels.set(edge.zone_id, edge);
@@ -110,7 +111,10 @@ function ArenaView({ state, selectedRobot, onSelect }) {
     <div className="panel arena-panel">
       <div className="panel-header">
         <h2>Arena</h2>
-        <span className="muted">{arena.map_version} · {arena.cols} × {arena.rows} m</span>
+        <span className="muted">
+          {arena.map_version} · {arena.cols} × {arena.rows} cells ·{" "}
+          {(arena.cols * pitch).toFixed(2)} × {(arena.rows * pitch).toFixed(2)} m
+        </span>
       </div>
       <svg
         className="arena"
@@ -624,6 +628,7 @@ function ReplayPanel({ state }) {
   }, [load]);
 
   const arena = state?.arena;
+  const pitch = arena?.cell_pitch_m || 1;
   const frames = replay?.frames || [];
   const tracks = replay?.tracks || {};
   const robotIds = Object.keys(tracks).sort();
@@ -674,7 +679,7 @@ function ReplayPanel({ state }) {
           {robotIds.map((robotId, slot) => {
             const points = tracks[robotId]
               .filter((point) => point.tick <= frame.tick)
-              .map((point) => `${point.x_m},${arena.rows - point.y_m}`)
+              .map((point) => `${point.x_m / pitch},${arena.rows - point.y_m / pitch}`)
               .join(" ");
             if (!points) return null;
             return (
@@ -695,14 +700,14 @@ function ReplayPanel({ state }) {
             return (
               <g key={`replay-${robotId}`} opacity={stale ? 0.5 : 1}>
                 <circle
-                  cx={rover.x_m}
-                  cy={arena.rows - rover.y_m}
+                  cx={rover.x_m / pitch}
+                  cy={arena.rows - rover.y_m / pitch}
                   r="0.5"
                   fill={ROVER_COLOURS[slot % ROVER_COLOURS.length]}
                 />
                 <text
-                  x={rover.x_m}
-                  y={arena.rows - rover.y_m + 1.0}
+                  x={rover.x_m / pitch}
+                  y={arena.rows - rover.y_m / pitch + 1.0}
                   className="rover-label"
                 >
                   {robotId}

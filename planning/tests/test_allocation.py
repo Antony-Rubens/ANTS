@@ -17,7 +17,7 @@ from planning.allocation import (
     recompute_on_completion,
     task_cost,
 )
-from planning.maps import DWELL_TICKS, build_topometric_map
+from planning.maps import DWELL_TICKS, TICKS_PER_CELL, build_topometric_map
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +38,7 @@ def test_cost_is_dijkstra_travel_time_plus_dwell(arena):
 def test_cost_is_ticks_not_metres(arena):
     task = Task("T1", "N-1-2", "N-1-6")
     cost = task_cost(arena, "N-1-2", task)
-    assert cost == 4 * 20 + DWELL_TICKS
+    assert cost == 4 * TICKS_PER_CELL + DWELL_TICKS
 
 
 def test_cost_has_no_extra_terms(arena):
