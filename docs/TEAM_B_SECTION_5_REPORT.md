@@ -191,7 +191,7 @@ event feed. It does not send wheel commands.
 | Task cost and reason | shown per task in the task table |
 | Operator actions | hold, resume, clear fault, ESTOP and ESTOP reset over HTTP |
 | Access control | optional token in `ANTS_DASHBOARD_TOKEN`; writes and WebSocket need it **`[A-5.5-3]`** |
-| Live rover data | not connected; the feed spec is missing **`[A-5.5-1]`** |
+| Live rover data | read-only UDP telemetry on port 5005 updates the twin; the packet has no pose fields, so external pose stays STALE **`[A-5.5-1]`**; `--hil` uses mock rover truth |
 | Replay view | `/api/replay` and the Replay panel: rover tracks, time slider, events at the chosen frame (simulation only) |
 | Frontend automated tests | not present |
 | Deployment | not done |
