@@ -27,7 +27,7 @@ Current branch `feature/section-5-5-closure` with the review alignment:
 .venv/Scripts/python -m pytest backend/tests planning/tests perception/tests execution/tests -q
 ```
 
-- 385 passed, 1 warning, about 9 s.
+- 390 passed, 1 warning, about 9 s.
 - `npm --prefix frontend run build` passes.
 
 ## 2. What the repository actually contains
@@ -207,8 +207,10 @@ recompute at once when a task completes while another task waits.
 - If `ANTS_DASHBOARD_TOKEN` is set, task and replan requests need the
   `X-ANTS-Token` header and the WebSocket needs `?token=`. Reads stay open on
   the local network. With the variable unset, the dashboard behaves as before.
-- The live rover feed is **not** connected: the pose message is still missing
-  from Team A (input A-5.5-1). The dashboard shows simulated motion.
+- Live UDP telemetry is connected on port 5005 and updates the twin when
+  packets arrive. The packet has no pose fields, so external live feeds show
+  pose STALE. The pose source is still open (input A-5.5-1); `--hil` uses the
+  mock rover ground truth.
 - There are no frontend automated tests and no deployment yet.
 
 ## 11. Known limitations
@@ -225,9 +227,11 @@ recompute at once when a task completes while another task waits.
   loop, not by a widening, so a width-aware bay model is still missing.
 - Corridor conflicts are reported, not resolved by CBS. The execution manager
   owns zone reservations.
-- Mock rover motion in the dashboard is simulated. No UDP path is used there.
+- Without live packets, mock rover motion in the dashboard is simulated. Live
+  UDP telemetry on port 5005 replaces simulation when packets arrive.
 - The dashboard is a viewer. It never sends wheel commands.
-- The dashboard has no live rover feed, no frontend automated tests and no
-  deployment. The log is in memory; a restart clears it.
+- The dashboard has live UDP telemetry but no pose source in the packet, no
+  frontend automated tests and no deployment. The log is in memory; a restart
+  clears it.
 - The fault re-allocation function is tested but not wired to a live fault.
   The completion recompute is wired in `OperatorWorld`.

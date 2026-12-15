@@ -20,7 +20,7 @@ Check command:
 .venv/Scripts/python -m pytest backend/tests planning/tests perception/tests execution/tests -q
 ```
 
-Result on this branch: 385 passed, 1 warning (Starlette/httpx deprecation).
+Result on this branch: 390 passed, 1 warning (Starlette/httpx deprecation).
 Frontend: `npm run build` passes.
 
 ---
@@ -52,7 +52,7 @@ Frontend: `npm run build` passes.
 
 | Item | Document asks for | Where it is | State |
 | --- | --- | --- | --- |
-| 5.1 Re-run and record tests | Command, commit, count, runtime | `docs/TEAM_B_VERIFICATION.md`; this branch: 385 passed | done |
+| 5.1 Re-run and record tests | Command, commit, count, runtime | `docs/TEAM_B_VERIFICATION.md`; this branch: 390 passed | done |
 | 5.1 Map counts | 27 nodes / 32 edges, 75 grid nodes from 11 x 17 cells | `planning/verify_maps.py`, `planning/tests/test_maps.py` | done |
 | 5.1 Planner labels | Hungarian, ST-A*, CBS, prioritised, conflict checker, viewer | `planning/`, dashboard arena view | done |
 | 5.1 Edge tick semantics | Weighted edges, not one node per tick | `planning/maps.py`, verifier prints `one node per tick: False` | done |
@@ -80,7 +80,7 @@ Frontend: `npm run build` passes.
 | 5.5 Operator actions | Task, hold, resume, replan, clear fault, ESTOP | HTTP endpoints and Actions panel (twin only, no wheel commands) | done |
 | 5.5 Logging and replay | Session logging and replay view if time permits: tracks, task events, planner decisions, reservation transitions, safety interventions | CSV/JSON logs; `/api/replay` and the Replay panel show tracks, frames and events | done (simulation) |
 | 5.5 Minimal | No auth roles, no cloud | Optional single token only; no roles, no cloud | done |
-| 5.5 Live feed | Live rover pose data | Waits on Team A (A-5.5-1) | open |
+| 5.5 Live feed | Live rover telemetry on UDP 5005, read-only | `backend/app/dashboard_live.py` receives the 28-byte telemetry packet; live state updates the twin; pose stays STALE without a pose source (A-5.5-1); `--hil` uses mock rover truth | done (pose source open) |
 | 5.5 Frontend tests, deployment | Not required by the first version | None | not done, stated |
 
 ## 3. Zeroth review joint decisions and proposals
@@ -113,5 +113,6 @@ in `docs/SIGNOFF_CHECKLIST.md` section 3.
   benchmark and comparison records, the calibration and optics tools, the
   generated firmware vector header, the replay view and this alignment table.
 - Cannot see: ESP32 firmware, physical rover runs, real camera calibration and
-  latency, live rover feed on the dashboard, signed packet layout and zone list.
+  latency, a live pose source on the dashboard (live UDP telemetry is in),
+  signed packet layout and zone list.
   None of these is claimed as done.

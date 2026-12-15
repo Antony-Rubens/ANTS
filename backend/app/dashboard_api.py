@@ -6,9 +6,11 @@ telemetry over a WebSocket, and sends task and replan requests over ordinary
 HTTP. It never sends wheel-level commands; rover control stays on the UDP path.
 """
 
+import argparse
 import asyncio
 import json
 import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -19,7 +21,10 @@ from pydantic import BaseModel, Field
 
 from planning.maps import TICK_MS, MapError
 from planning.settings import load_settings
+from protocol.network import LAPTOP_PORT
+from hil.udp_runner import HILRunner
 
+from .dashboard_live import LiveTelemetryFeed
 from .dashboard_log import events_csv, snapshot_json, tasks_csv
 from .operator_world import OperatorWorld
 
@@ -45,6 +50,8 @@ def _dashboard_settings():
             "token_env": "ANTS_DASHBOARD_TOKEN",
             "allowed_origins": ["*"],
             "live_feed_configured": False,
+            "live_feed_host": "127.0.0.1",
+            "live_feed_port": LAPTOP_PORT,
             "log_limit": 2000,
         }
     merged = {
@@ -53,15 +60,26 @@ def _dashboard_settings():
         "token_env": "ANTS_DASHBOARD_TOKEN",
         "allowed_origins": ["*"],
         "live_feed_configured": False,
+        "live_feed_host": "127.0.0.1",
+        "live_feed_port": LAPTOP_PORT,
         "log_limit": 2000,
     }
     merged.update(settings.get("dashboard", {}))
     return merged
 
 
-def create_app(world=None):
+def create_app(world=None, live_feed=None, live_host=None, live_port=None,
+               hil=False, hil_robot_ids=(1, 2, 3)):
     world = world or OperatorWorld()
     settings = _dashboard_settings()
+    if live_feed is None:
+        live_feed = bool(settings.get("live_feed_configured", False))
+    feed_host = live_host or settings.get("live_feed_host", "127.0.0.1")
+    feed_port = int(
+        live_port if live_port is not None
+        else settings.get("live_feed_port", LAPTOP_PORT)
+    )
+    feed = LiveTelemetryFeed(world, host=feed_host, port=feed_port) if live_feed else None
 
     def token_env():
         return os.environ.get(settings.get("token_env", "ANTS_DASHBOARD_TOKEN"), "")
@@ -87,15 +105,59 @@ def create_app(world=None):
 
     @asynccontextmanager
     async def lifespan(app):
+        active_feed = app.state.feed
+        if active_feed is not None:
+            try:
+                active_feed.start()
+            except OSError as exc:
+                world.set_live_feed_status(
+                    False, feed_host, feed_port, error=str(exc)
+                )
+                world._event("LIVE_FEED_ERROR", str(exc))
+                app.state.feed = None
+                active_feed = None
+        hil_runner = None
+        if hil and active_feed is not None and active_feed.local_address:
+            address = active_feed.local_address
+            try:
+                hil_runner = HILRunner(
+                    robot_ids=hil_robot_ids,
+                    backend_address=(address[0], address[1]),
+                    enforce_authority=False,
+                )
+                hil_runner.start()
+            except OSError as exc:
+                world._event("HIL_ERROR", str(exc))
+                hil_runner = None
+        app.state.hil = hil_runner
         task = asyncio.create_task(_tick_loop(app))
         app.state.tick_task = task
         try:
             yield
         finally:
             task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+            if hil_runner is not None:
+                try:
+                    hil_runner.stop()
+                except RuntimeError as exc:
+                    world._event("HIL_ERROR", str(exc))
+            if active_feed is not None:
+                try:
+                    active_feed.stop()
+                except RuntimeError as exc:
+                    world.set_live_feed_status(
+                        False, feed_host, feed_port, error=str(exc)
+                    )
+                    world._event("LIVE_FEED_ERROR", str(exc))
 
     app = FastAPI(title="ANTS Digital Twin", version="0.1.0", lifespan=lifespan)
     app.state.world = world
+    app.state.feed = feed
+    app.state.hil = None
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.get("allowed_origins") or ["*"],
@@ -117,6 +179,8 @@ def create_app(world=None):
 
     @app.get("/api/config")
     def get_config():
+        with world.lock:
+            live = dict(world.live_feed)
         return {
             "section": "5.5",
             "role": "operator viewer",
@@ -124,7 +188,11 @@ def create_app(world=None):
             "controls_wheels": bool(settings.get("controls_wheels", False)),
             "auth_required": bool(token_env()),
             "log_limit": int(settings.get("log_limit", 2000)),
-            "live_feed_configured": bool(settings.get("live_feed_configured", False)),
+            "live_feed_configured": live_feed,
+            "live_feed_enabled": bool(live.get("enabled", False)),
+            "live_feed_host": live.get("host") or feed_host,
+            "live_feed_port": live.get("port") or feed_port,
+            "live_feed_source": live.get("source", "SIMULATION"),
             "map_version": world.arena.map_version,
         }
 
@@ -258,6 +326,15 @@ async def _tick_loop(app):
     while True:
         await asyncio.sleep(WORLD_STEP_S)
         try:
+            hil_runner = getattr(app.state, "hil", None)
+            if hil_runner is not None:
+                now = time.time()
+                for node in hil_runner.nodes:
+                    mock = node.rover
+                    world.apply_live_pose(
+                        f"r{mock.robot_id}", mock.x, mock.y, mock.theta,
+                        now=now, source="HIL_TRUTH",
+                    )
             world.step()
         except Exception as exc:  # keep the viewer alive, report the fault
             world._event("SIMULATION_ERROR", str(exc))
@@ -266,7 +343,38 @@ async def _tick_loop(app):
 app = create_app()
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="ANTS Digital Twin dashboard")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--live", "--live-feed", dest="live_feed", action="store_true",
+        default=None,
+        help="listen for live UDP telemetry (default from settings)",
+    )
+    parser.add_argument(
+        "--no-live-feed", dest="live_feed", action="store_false",
+        help="run simulation only",
+    )
+    parser.add_argument("--live-host", default=None)
+    parser.add_argument("--live-port", type=int, default=None)
+    parser.add_argument(
+        "--hil", action="store_true",
+        help="start three HIL mock rovers that send UDP telemetry to the dashboard",
+    )
+    args = parser.parse_args(argv)
+    if args.hil and args.live_feed is False:
+        parser.error("--hil needs the live feed; remove --no-live-feed")
+    dashboard = create_app(
+        live_feed=args.live_feed,
+        live_host=args.live_host,
+        live_port=args.live_port,
+        hil=args.hil,
+    )
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    uvicorn.run(dashboard, host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

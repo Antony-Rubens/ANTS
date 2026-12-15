@@ -205,7 +205,7 @@ wheel-command path.
 | --- | --- | --- |
 | L0 | designed | section 5 design and contracts |
 | L1 | implemented | `planning/`, `backend/app/`, `frontend/` |
-| L2 | simulation-tested | 385 Python tests, S1–S8 benchmark, dashboard API tests, replay test |
+| L2 | simulation-tested | 390 Python tests, S1–S8 benchmark, dashboard API tests, replay test |
 | L3 | HIL-tested | none **`[A-5.4-3]`** |
 | L4 | physically tested | none |
 
@@ -219,7 +219,7 @@ wheel-command path.
 | A-5.3-1, -2 | horizon and CBS/fallback approval | remove the deviation row |
 | A-5.3-3, -6 | replan triggers and clock owner | update the replanning block |
 | A-5.4-1, -3, -4, -5 | scenario data, HIL, thresholds, demo cases | add L3 evidence and pass/fail marks |
-| A-5.5-1, -3, -4, -5 | live feed, access, write rights, log | connect the feed and set rights |
+| A-5.5-1, -3, -4, -5 | live pose source, access, write rights, log | add the pose source and set rights |
 | A-X-3 | report text split | merge this draft with Team A's text |
 
 ## Sign-off

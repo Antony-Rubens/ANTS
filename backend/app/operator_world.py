@@ -18,6 +18,7 @@ import math
 import threading
 import time
 
+from protocol.packet import ROVER_STATES, TEL_PACKET
 from planning.cbs import plan_multi_robot
 from planning.maps import (
     CELL_PITCH_M,
@@ -61,6 +62,27 @@ PAUSED_STATES = (ROVER_HOLDING, ROVER_FAULT, ROVER_ESTOP)
 
 TICKS_PER_STEP = 5  # 500 ms of planned time per dashboard step
 
+# Map protocol telemetry states to the dashboard display states.
+LIVE_STATE = {
+    "UNARMED": "UNARMED",
+    "IDLE": "IDLE",
+    "MOVING": "MOVING",
+    "WATCHDOG": "WATCHDOG",
+    "OBSTACLE": "OBSTACLE",
+    "STALL": "STALL",
+    "ESTOP": ROVER_ESTOP,
+}
+
+LIVE_SAFETY = {
+    "UNARMED": SAFETY_NOMINAL,
+    "IDLE": SAFETY_NOMINAL,
+    "MOVING": SAFETY_NOMINAL,
+    "WATCHDOG": SAFETY_HOLD,
+    "OBSTACLE": SAFETY_HOLD,
+    "STALL": SAFETY_FAULT,
+    ROVER_ESTOP: SAFETY_ESTOP,
+}
+
 
 class OperatorWorld:
     """Simulated fleet state shared by the REST and WebSocket endpoints."""
@@ -80,6 +102,18 @@ class OperatorWorld:
         self._task_counter = 0
         self.replay = ReplayRecorder()
         self._event_mark = 0
+        self.live_feed = {
+            "source": "SIMULATION",
+            "enabled": False,
+            "host": "",
+            "port": 0,
+            "packets": 0,
+            "invalid_packets": 0,
+            "last_packet_at": None,
+            "last_packet_age_s": None,
+            "pose_source": "SIMULATION",
+            "error": "",
+        }
 
         self._add_rover("r1", "N-1-0", battery=92.0)
         self._add_rover("r2", "N-9-16", battery=78.0)
@@ -104,9 +138,18 @@ class OperatorWorld:
             "hold_reason": "",
             "task_id": "",
             "comm": "ONLINE",
+            "source": "SIMULATION",
+            "pose_source": "SIMULATION",
             "localization": POSE_VALID,
             "pose_age_s": 0.0,
             "last_telemetry_s": 0.0,
+            "linear_m_s": 0.0,
+            "angular_rad_s": 0.0,
+            "battery_mv": None,
+            "session_id": None,
+            "sequence": None,
+            "live_packets": 0,
+            "_live": False,
             "_pose_seen_at": time.time(),
             "_telemetry_at": time.time(),
             "_hold_tick": None,
@@ -124,6 +167,115 @@ class OperatorWorld:
         for task in scenario.tasks:
             self.submit_task(task.pickup_node, task.dropoff_node)
         self.replan()
+
+    # -- live UDP feed ----------------------------------------------------
+
+    def set_live_feed_status(self, enabled, host="", port=0, error=""):
+        """Record whether the dashboard UDP receiver is running."""
+
+        with self.lock:
+            self.live_feed["enabled"] = bool(enabled)
+            if host:
+                self.live_feed["host"] = host
+            if port:
+                self.live_feed["port"] = int(port)
+            self.live_feed["error"] = str(error or "")
+
+    def note_invalid_live_packet(self):
+        with self.lock:
+            self.live_feed["invalid_packets"] += 1
+
+    def _live_rover(self, robot_id):
+        key = f"r{int(robot_id)}"
+        rover = self.rovers.get(key)
+        if rover is None:
+            self._add_rover(key, "N-1-0", battery=0.0)
+            rover = self.rovers[key]
+            rover["comm"] = "ONLINE"
+        return key, rover
+
+    def apply_telemetry(self, packet, now=None):
+        """Apply one decoded telemetry packet from the live UDP link."""
+
+        if getattr(packet, "packet_type", None) != TEL_PACKET:
+            raise ValueError("expected a telemetry packet")
+        protocol_state = ROVER_STATES.get(packet.rover_state)
+        if protocol_state is None:
+            raise ValueError("invalid telemetry rover_state")
+        now = time.time() if now is None else float(now)
+        with self.lock:
+            key, rover = self._live_rover(packet.robot_id)
+            previous_state = rover.get("state")
+            state = LIVE_STATE[protocol_state]
+            rover["source"] = "LIVE_UDP"
+            rover["_live"] = True
+            rover["state"] = state
+            rover["safety_state"] = LIVE_SAFETY[state]
+            rover["fault_flags"] = int(packet.fault_flags)
+            rover["linear_m_s"] = round(packet.velocity_mm_s / 1000.0, 3)
+            rover["angular_rad_s"] = round(
+                packet.angular_velocity_mrad_s / 1000.0, 3
+            )
+            rover["session_id"] = int(packet.session_id)
+            rover["sequence"] = int(packet.sequence)
+            rover["battery_mv"] = int(packet.battery_mv)
+            if packet.battery_mv:
+                rover["battery"] = round(
+                    max(0.0, min(100.0, packet.battery_mv / 74.0)), 1
+                )
+            else:
+                # UDP telemetry reported no battery reading; do not keep the
+                # simulated percentage as if it came from the live rover.
+                rover["battery"] = None
+            rover["comm"] = "ONLINE"
+            rover["_telemetry_at"] = now
+            rover["last_telemetry_s"] = 0.0
+            rover["live_packets"] = rover.get("live_packets", 0) + 1
+
+            feed = self.live_feed
+            if feed["source"] != "LIVE_UDP":
+                self._event("LIVE_TELEMETRY", f"{key} UDP online")
+            feed["source"] = "LIVE_UDP"
+            feed["packets"] += 1
+            feed["last_packet_at"] = now
+            if previous_state != state and rover["live_packets"] > 1:
+                self._event("ROVER_STATE", f"{key}: {previous_state} -> {state}")
+        return rover
+
+    def apply_live_pose(self, robot_id, x_m, y_m, theta_rad, now=None,
+                        source="HIL_TRUTH"):
+        """Apply a live pose update (HIL ground truth or an external pose)."""
+
+        now = time.time() if now is None else float(now)
+        values = (x_m, y_m, theta_rad, now)
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                   and math.isfinite(v) for v in values):
+            raise ValueError("live pose values must be finite numbers")
+        key = str(robot_id)
+        if key.startswith("r") and key[1:].isdigit():
+            key = f"r{int(key[1:])}"
+        with self.lock:
+            rover = self.rovers.get(key)
+            if rover is None:
+                self._add_rover(key, "N-1-0", battery=0.0)
+                rover = self.rovers[key]
+            rover["x_m"] = round(float(x_m), 3)
+            rover["y_m"] = round(float(y_m), 3)
+            rover["theta_rad"] = round(float(theta_rad), 3)
+            rover["node_id"] = self._nearest_node_id(x_m, y_m)
+            rover["_pose_seen_at"] = now
+            rover["pose_age_s"] = 0.0
+            rover["localization"] = POSE_VALID
+            rover["pose_source"] = source
+            rover["_live"] = True
+            self.live_feed["pose_source"] = source
+        return rover
+
+    def _nearest_node_id(self, x_m, y_m):
+        return min(
+            self.arena.nodes.values(),
+            key=lambda node: (node.x_m - x_m) ** 2 + (node.y_m - y_m) ** 2,
+        ).node_id
 
     # -- operator actions -------------------------------------------------
 
@@ -415,21 +567,38 @@ class OperatorWorld:
     def step(self, ticks=TICKS_PER_STEP):
         with self.lock:
             self.tick += ticks
-            self.last_telemetry = time.time()
+            now = time.time()
+            self.last_telemetry = now
 
             for robot_id, rover in self.rovers.items():
+                if rover.get("_live"):
+                    telemetry_age = max(0.0, now - rover["_telemetry_at"])
+                    pose_age = max(0.0, now - rover["_pose_seen_at"])
+                    rover["last_telemetry_s"] = round(telemetry_age, 3)
+                    rover["comm"] = (
+                        "ONLINE" if telemetry_age < 1.0 else "LOST"
+                    )
+                    rover["pose_age_s"] = round(pose_age, 3)
+                    if rover.get("pose_source") in (None, "SIMULATION"):
+                        # UDP telemetry carries no pose. Keep the last pose
+                        # visible, but never present it as a current position.
+                        rover["localization"] = POSE_STALE
+                    else:
+                        rover["localization"] = self._validity(pose_age)
+                    continue
+
                 plan = self._active_plan(robot_id)
                 # Pose age is measured against the last accepted observation,
                 # so a stopped feed shows STALE instead of a current position.
                 rover["pose_age_s"] = round(
-                    max(0.0, time.time() - rover["_pose_seen_at"]), 3
+                    max(0.0, now - rover["_pose_seen_at"]), 3
                 )
                 rover["localization"] = self._validity(rover["pose_age_s"])
-                rover["_pose_seen_at"] = time.time()
+                rover["_pose_seen_at"] = now
                 rover["last_telemetry_s"] = round(
-                    max(0.0, time.time() - rover["_telemetry_at"]), 3
+                    max(0.0, now - rover["_telemetry_at"]), 3
                 )
-                rover["_telemetry_at"] = time.time()
+                rover["_telemetry_at"] = now
 
                 # A hold, a fault or a latched E-stop stops motion.
                 if rover["state"] in PAUSED_STATES:
@@ -466,7 +635,10 @@ class OperatorWorld:
 
             # A completion frees a rover. Recompute at once if work is waiting,
             # so the completed task's rover can take the next task.
-            if any(task["state"] == TASK_QUEUED for task in self.tasks):
+            # Live telemetry is authoritative; never overwrite it with a plan.
+            if self.live_feed["source"] != "LIVE_UDP" and any(
+                task["state"] == TASK_QUEUED for task in self.tasks
+            ):
                 self.replan()
 
             self._capture()
@@ -616,6 +788,15 @@ class OperatorWorld:
             plans = {}
             for robot_id, history in self.plans.items():
                 plans[robot_id] = history[-4:]
+            live_feed = dict(self.live_feed)
+            last_packet = live_feed.get("last_packet_at")
+            if last_packet is None:
+                live_feed["last_packet_age_s"] = None
+            else:
+                live_feed["last_packet_age_s"] = round(
+                    max(0.0, time.time() - last_packet), 3
+                )
+            live_feed.pop("last_packet_at", None)
 
             return {
                 "map_version": self.arena.map_version,
@@ -643,6 +824,7 @@ class OperatorWorld:
                 "reservations": self.reservations(),
                 "planner": self.planner_status,
                 "events": self.events[-30:],
+                "live_feed": live_feed,
             }
 
     def map_snapshot(self):

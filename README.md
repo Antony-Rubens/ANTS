@@ -128,6 +128,14 @@ the task queue, active and superseded plans, zone reservations and planner
 status. It reads state over a WebSocket and sends task/replan requests over
 HTTP. It never sends wheel commands.
 
+By default the dashboard listens for live ANTS telemetry on UDP
+`127.0.0.1:5005` and shows that data instead of simulated rover motion when
+packets arrive. Use `python -m backend.app.dashboard_api --live --hil` to also
+start three HIL mock rovers that send UDP telemetry to the dashboard. Use
+`--no-live-feed` for simulation only. The telemetry packet has no pose fields:
+external live feeds keep the last pose marked STALE unless a pose source is
+provided, while `--hil` uses the mock rover ground-truth pose.
+
 The "Save log" link downloads the event feed (`/api/log.csv`).
 `/api/tasks.csv` saves the task table and `/api/log.json` saves the full state.
 Set `ANTS_DASHBOARD_TOKEN` to require the `X-ANTS-Token` header on task and

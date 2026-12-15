@@ -38,7 +38,7 @@
 - [x] Mock rover and manager share one speed limit, so a legal command is not rejected as out of range.
 - [x] Perception latency harness on synthetic frames, 200 samples per case.
 
-Evidence: 385 tests pass on `feature/section-5-5-closure`. All of it is L2 or L3
+Evidence: 390 tests pass on `feature/section-5-5-closure`. All of it is L2 or L3
 simulation. The camera, ESP32 firmware, wiring, motors and physical safety
 tests are not done. Synthetic latency: median 1.34 ms (1 marker) and 1.73 ms
 (3 markers) on this laptop; this is not camera latency.
