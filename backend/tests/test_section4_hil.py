@@ -9,6 +9,7 @@ from execution.manager import ExecutionManager
 from hil.mock_rover import MockRover
 from hil.replay import PoseReplay, ReplayError
 from hil.udp_runner import HILRunner
+from protocol.network import ROVER_PORT
 from protocol.packet import TEL_PACKET
 
 
@@ -36,6 +37,15 @@ def test_hil_runner_drives_three_independent_mock_rovers():
 def test_hil_runner_rejects_duplicate_robot_ids():
     with pytest.raises(ValueError):
         HILRunner(robot_ids=(1, 1))
+
+
+def test_hil_rover_socket_binds_the_review_rover_port():
+    runner = HILRunner(robot_ids=(1,))
+    runner.start()
+    try:
+        assert runner.local_address == ("127.0.0.1", ROVER_PORT)
+    finally:
+        runner.stop()
 
 
 def test_reboot_gives_a_new_boot_id_and_never_resumes_motion():

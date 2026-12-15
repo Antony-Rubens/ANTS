@@ -28,7 +28,8 @@ from perception.poses import VALID, PoseMessage
 
 
 class DemoRunner:
-    REFRESH_INTERVAL = 0.2
+    # Zeroth review: speed commands about 20 times a second.
+    REFRESH_INTERVAL = 0.05
 
     def __init__(self, host="127.0.0.1", port=LAPTOP_PORT, clock=None,
                  robot_ids=(1, 2, 3), pose_feeder=None):

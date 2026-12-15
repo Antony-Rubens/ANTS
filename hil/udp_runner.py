@@ -5,6 +5,7 @@ import threading
 import time
 
 from execution.authority import CommandAuthority
+from protocol.network import ROVER_PORT
 from protocol.packet import (
     ARM, CMD_PACKET, DISARM, ESTOP, ESTOP_RESET, Packet, STOP, TEL_PACKET,
     VEL, encode_packet, decode_packet, ProtocolError,
@@ -140,8 +141,9 @@ class HILRunner:
                  backend_address=None, telemetry_interval=0.1,
                  inactivity_timeout=1.0, clock=None,
                  enforce_authority=False, max_speed_m_s=None,
-                 max_yaw_rad_s=None):
+                 max_yaw_rad_s=None, rover_port=ROVER_PORT):
         self.host = host
+        self.rover_port = int(rover_port)
         self.backend_address = backend_address
         self.telemetry_interval = telemetry_interval
         self.clock = clock or time.monotonic
@@ -169,7 +171,7 @@ class HILRunner:
             return
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            sock.bind((self.host, 0))
+            sock.bind((self.host, self.rover_port))
             sock.settimeout(0.02)
         except OSError:
             sock.close()
