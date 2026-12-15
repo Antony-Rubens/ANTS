@@ -601,6 +601,133 @@ function OperatorActions({ state, selectedRobot }) {
   );
 }
 
+function ReplayPanel({ state }) {
+  const [replay, setReplay] = useState(null);
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const response = await fetch("/api/replay");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      setReplay(payload);
+      setIndex(Math.max(0, (payload.frames || []).length - 1));
+    } catch (loadError) {
+      setError(loadError.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const arena = state?.arena;
+  const frames = replay?.frames || [];
+  const tracks = replay?.tracks || {};
+  const robotIds = Object.keys(tracks).sort();
+  const frame = frames[Math.min(index, Math.max(0, frames.length - 1))];
+
+  return (
+    <div className="panel">
+      <div className="panel-header">
+        <h2>Replay</h2>
+        <span className="muted">
+          {frames.length} frames · {tracks ? robotIds.length : 0} rovers
+        </span>
+      </div>
+      <div className="replay-controls">
+        <button type="button" onClick={load}>
+          Load session
+        </button>
+        <input
+          type="range"
+          min="0"
+          max={Math.max(0, frames.length - 1)}
+          value={Math.min(index, Math.max(0, frames.length - 1))}
+          disabled={frames.length < 2}
+          onChange={(event) => setIndex(Number(event.target.value))}
+          aria-label="Replay position"
+        />
+        <span className="mono small">
+          {frame ? `t=${frame.clock_s.toFixed(1)} s` : "no frames"}
+        </span>
+      </div>
+      {error && <p className="danger small">{error}</p>}
+      {arena && frame && (
+        <svg
+          className="arena replay-arena"
+          viewBox={`-0.8 -0.8 ${arena.cols + 1.6} ${arena.rows + 1.6}`}
+          role="img"
+          aria-label="Recorded rover tracks"
+        >
+          <rect
+            x="0"
+            y="0"
+            width={arena.cols}
+            height={arena.rows}
+            fill="#0b1220"
+            stroke="#334155"
+            strokeWidth="0.06"
+          />
+          {robotIds.map((robotId, slot) => {
+            const points = tracks[robotId]
+              .filter((point) => point.tick <= frame.tick)
+              .map((point) => `${point.x_m},${arena.rows - point.y_m}`)
+              .join(" ");
+            if (!points) return null;
+            return (
+              <polyline
+                key={`track-${robotId}`}
+                points={points}
+                fill="none"
+                stroke={ROVER_COLOURS[slot % ROVER_COLOURS.length]}
+                strokeWidth="0.12"
+                opacity="0.7"
+              />
+            );
+          })}
+          {Object.entries(frame.rovers).map(([robotId, rover]) => {
+            const slot = Math.max(0, robotIds.indexOf(robotId));
+            const stale =
+              rover.localization === "STALE" || rover.localization === "INVALID";
+            return (
+              <g key={`replay-${robotId}`} opacity={stale ? 0.5 : 1}>
+                <circle
+                  cx={rover.x_m}
+                  cy={arena.rows - rover.y_m}
+                  r="0.5"
+                  fill={ROVER_COLOURS[slot % ROVER_COLOURS.length]}
+                />
+                <text
+                  x={rover.x_m}
+                  y={arena.rows - rover.y_m + 1.0}
+                  className="rover-label"
+                >
+                  {robotId}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      )}
+      <ul className="event-list">
+        {(frame?.events || []).map((event, slot) => (
+          <li key={`replay-event-${slot}`}>
+            <span className="mono muted">t={event.tick}</span>
+            <span className="mono">{event.kind}</span>
+            <span className="small">{event.detail}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        Recorded frames only. A stale pose stays marked stale in the replay.
+      </p>
+    </div>
+  );
+}
+
 function EventFeed({ state }) {
   const events = state?.events || [];
   return (
@@ -673,6 +800,7 @@ export default function App() {
             <PlanPanel state={state} selectedRobot={selectedRobot} />
           </div>
           <TaskPanel state={state} />
+          <ReplayPanel state={state} />
         </section>
 
         <section className="column narrow">

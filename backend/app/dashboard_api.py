@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from planning.maps import MapError
+from planning.maps import TICK_MS, MapError
 from planning.settings import load_settings
 
 from .dashboard_log import events_csv, snapshot_json, tasks_csv
@@ -202,6 +202,21 @@ def create_app(world=None):
                 "Content-Disposition": 'attachment; filename="ants-state.json"'
             },
         )
+
+    @app.get("/api/replay")
+    def replay():
+        """Session replay frames and rover tracks (section 5.5)."""
+
+        with world.lock:
+            frames = list(world.replay.frames)
+            tracks = world.replay.tracks()
+            return {
+                "map_version": world.arena.map_version,
+                "tick_ms": TICK_MS,
+                "frame_limit": world.replay.limit,
+                "frames": frames,
+                "tracks": tracks,
+            }
 
     @app.get("/api/plans/{robot_id}")
     def plans_for(robot_id):
