@@ -18,15 +18,31 @@ python -m pip install -r requirements.txt
 ## Run the backend
 
 ```powershell
-python backend/app/main.py
+python -m backend.app.main
 ```
 
 This remains the normal backend entry point.
 
 ## Run the UDP/HIL demo
 
+The demo needs a pose source: a camera or a folder of recorded frames, plus a
+calibration file. Without these it prints how to add one and exits.
+
 ```powershell
-python -m backend.app.demo_runner
+python -m backend.app.demo_runner --camera 0 --homography config/arena_homography.json
+```
+
+Use `--frames DIR` instead of `--camera 0` to replay recorded frames in name
+order. The calibration file holds four `image_points`, four `world_points` and
+a `markers` map from marker ID to robot ID.
+
+`config/arena_homography.json` is a sample calibration file for a software
+check. It matches the sample frames in `config/sample_frames/` and maps marker
+7 to rover 1, 8 to rover 2 and 9 to rover 3. The sample frames are synthetic.
+They do not replace a real camera calibration on the arena.
+
+```powershell
+python -m backend.app.demo_runner --frames config/sample_frames --homography config/arena_homography.json
 ```
 
 The opt-in demo starts a backend UDP server and three software mock rovers. The HIL runner owns **one shared UDP socket** on port 5006 for the rover IDs; telemetry schedules and rover states remain independent. The backend binds localhost port 5005 by default. Use `arm <id>`, then `vel <id> <linear_m_s> <angular_rad_s>`. Other commands are `stop <id>`, `disarm <id>`, `estop <id>`, `reset <id>`, `help`, and `quit`. Press Ctrl+C or enter `quit` to shut down.
