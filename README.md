@@ -134,8 +134,10 @@ pose capture into the execution manager.
 ## Digital Twin dashboard (Team B)
 
 ```powershell
-npm --prefix frontend install
-npm --prefix frontend run build
+cd frontend
+npm install
+npm run build
+cd ..
 python -m uvicorn backend.app.dashboard_api:app --host 127.0.0.1 --port 8000
 ```
 
@@ -158,7 +160,7 @@ Set `ANTS_DASHBOARD_TOKEN` to require the `X-ANTS-Token` header on task and
 replan requests, and `?token=` on the WebSocket. Leave it unset for open reads
 on the local network.
 
-For frontend development run `npm --prefix frontend run dev` and open
+For frontend development run `cd frontend` and then `npm run dev`, and open
 http://127.0.0.1:5173; Vite proxies `/api` and `/ws` to port 8000.
 
 ## Current limitations
